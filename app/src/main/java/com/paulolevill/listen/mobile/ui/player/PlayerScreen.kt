@@ -1,58 +1,63 @@
+
 package com.paulolevill.listen.mobile.ui.player
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.media3.common.Player
+import androidx.compose.ui.res.painterResource
 import com.paulolevill.listen.mobile.R
 import com.paulolevill.listen.mobile.playback.PlaybackController
+import com.paulolevill.listen.mobile.ui.home.HomeScreen
+import com.paulolevill.listen.mobile.ui.home.components.BottomNavigationItemUi
+import com.paulolevill.listen.mobile.ui.home.components.RecommendedAlbumUi
+import com.paulolevill.listen.mobile.ui.home.components.RecommendedTrackUi
 
 @Composable
 fun PlayerScreen(
     lifecycleOwner: LifecycleOwner,
     modifier: Modifier = Modifier
 ) {
-    val controllerState = remember { mutableStateOf<PlaybackController?>(null) }
-    val connectionState = remember { mutableStateOf<ConnectionState>(ConnectionState.Disconnected) }
+    val controllerState = remember {
+        mutableStateOf<PlaybackController?>(null)
+    }
+
+    val connectionState = remember {
+        mutableStateOf<ConnectionState>(ConnectionState.Disconnected)
+    }
+
+    val selectedNavigationItem = remember {
+        mutableStateOf("home")
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = object : DefaultLifecycleObserver {
-            override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {
-                if (connectionState.value == ConnectionState.Connecting) {
-                    return
-                }
-                if (controllerState.value != null && controllerState.value!!.isConnected.value) {
-                    return
-                }
-                connectToService(controllerState, connectionState, lifecycleOwner)
+            override fun onStart(owner: LifecycleOwner) {
+                if (connectionState.value == ConnectionState.Connecting) return
+
+                if (controllerState.value?.isConnected?.value == true) return
+
+                connectToService(
+                    controllerState,
+                    connectionState,
+                    lifecycleOwner
+                )
             }
 
-            override fun onDestroy(owner: androidx.lifecycle.LifecycleOwner) {
+            override fun onDestroy(owner: LifecycleOwner) {
                 controllerState.value?.disconnect()
                 controllerState.value = null
                 connectionState.value = ConnectionState.Disconnected
             }
         }
+
         lifecycleOwner.lifecycle.addObserver(observer)
+
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             controllerState.value?.disconnect()
@@ -62,71 +67,68 @@ fun PlayerScreen(
     }
 
     val controller = controllerState.value
-    val currentTitle = controller?.currentTitle?.value ?: "Áudio de teste"
+
+    val currentTitle = controller?.currentTitle?.value ?: "Nenhuma música"
     val currentArtist = controller?.currentArtist?.value ?: "Listen"
     val isPlaying = controller?.isPlaying?.value == true
     val isBuffering = controller?.playbackState?.value == Player.STATE_BUFFERING
-    val isConnecting = connectionState.value == ConnectionState.Connecting
 
-    Column(
-        modifier = modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = currentArtist,
-            fontSize = 18.sp,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+    val navigationItems = listOf(
+        BottomNavigationItemUi(
+            id = "home",
+            label = "Início",
+            icon = painterResource(R.drawable.ic_home)
+        ),
+        BottomNavigationItemUi(
+            id = "search",
+            label = "Buscar",
+            icon = painterResource(R.drawable.ic_search)
+        ),
+        BottomNavigationItemUi(
+            id = "library",
+            label = "Sua biblioteca",
+            icon = painterResource(R.drawable.ic_library)
+        ),
+        BottomNavigationItemUi(
+            id = "queue",
+            label = "Na fila",
+            icon = painterResource(R.drawable.ic_queue)
+        ),
+        BottomNavigationItemUi(
+            id = "profile",
+            label = "Perfil",
+            icon = painterResource(R.drawable.ic_profile)
         )
+    )
 
-        androidx.compose.foundation.layout.Spacer(modifier = Modifier.padding(top = 8.dp))
-
-        Text(
-            text = currentTitle,
-            fontSize = 32.sp,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-
-        androidx.compose.foundation.layout.Spacer(modifier = Modifier.padding(top = 32.dp))
-
-        if (isBuffering || isConnecting) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(64.dp),
-                color = MaterialTheme.colorScheme.primary
-            )
-        } else {
-            IconButton(
-                onClick = { controller?.togglePlayPause() },
-                modifier = Modifier.size(80.dp),
-                colors = androidx.compose.material3.IconButtonDefaults.iconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.primary
-                )
-            ) {
-                Icon(
-                    painter = painterResource(
-                        id = if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play
-                    ),
-                    contentDescription = if (isPlaying) "Pause" else "Play",
-                    tint = MaterialTheme.colorScheme.onPrimary
-                )
-            }
-        }
-
-        androidx.compose.foundation.layout.Spacer(modifier = Modifier.padding(top = 24.dp))
-
-        Text(
-            text = when {
-                isConnecting -> "Conectando..."
-                connectionState.value == ConnectionState.Error -> "Erro"
-                isBuffering -> "Preparando..."
-                isPlaying -> "Reproduzindo"
-                else -> "Pausado"
-            },
-            fontSize = 16.sp,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-        )
-    }
+    HomeScreen(
+        tracks = emptyList<RecommendedTrackUi>(),
+        albums = emptyList<RecommendedAlbumUi>(),
+        playerTitle = currentTitle,
+        playerArtist = currentArtist,
+        isPlaying = isPlaying,
+        playerCover = null,
+        navigationItems = navigationItems,
+        selectedNavigationItem = selectedNavigationItem.value,
+        onNavigationItemSelected = {
+            selectedNavigationItem.value = it
+        },
+        onTrackClick = {},
+        onAlbumClick = {},
+        onQueueClick = {
+            selectedNavigationItem.value = "queue"
+        },
+        onPlayRecommendations = {
+            controller?.play()
+        },
+        onPlayPause = {
+            controller?.togglePlayPause()
+        },
+        onMiniPlayerClick = {
+            // A tela completa do player será implementada posteriormente.
+        },
+        modifier = modifier
+    )
 }
 
 private fun connectToService(
@@ -134,9 +136,7 @@ private fun connectToService(
     connectionState: androidx.compose.runtime.MutableState<ConnectionState>,
     lifecycleOwner: LifecycleOwner
 ) {
-    if (controllerState.value != null && controllerState.value!!.isConnected.value) {
-        return
-    }
+    if (controllerState.value?.isConnected?.value == true) return
 
     connectionState.value = ConnectionState.Connecting
 
@@ -155,5 +155,8 @@ private fun connectToService(
 }
 
 enum class ConnectionState {
-    Disconnected, Connecting, Connected, Error
+    Disconnected,
+    Connecting,
+    Connected,
+    Error
 }
