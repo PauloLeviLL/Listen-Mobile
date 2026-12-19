@@ -24,20 +24,16 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -48,6 +44,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.clipToBounds
 
 data class BottomNavigationItemUi(
     val id: String,
@@ -60,17 +58,17 @@ fun BottomNavigationBar(
     items: List<BottomNavigationItemUi>,
     selectedItemId: String,
     onItemSelected: (String) -> Unit,
+    isCreateExpanded: Boolean,
+    onCreateExpandedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var isCreateExpanded by remember {
-        mutableStateOf(false)
-    }
-
     Column(
         modifier = modifier
             .fillMaxWidth()
             .background(Color(0xFF09090B))
     ) {
+
+        // Barra de navegação
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
@@ -144,18 +142,22 @@ fun BottomNavigationBar(
                                     indication = null
                                 ) {
                                     if (item.id == "create") {
-                                        isCreateExpanded = !isCreateExpanded
+                                        onCreateExpandedChange(
+                                            !isCreateExpanded
+                                        )
                                     } else {
-                                        isCreateExpanded = false
+                                        onCreateExpandedChange(false)
                                         onItemSelected(item.id)
                                     }
                                 },
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            // Animação da altura do texto Criar
+
                             val createLabelHeight by animateDpAsState(
-                                targetValue = if (isCreateExpanded) {
+                                targetValue = if (
+                                    isCreateExpanded && item.id == "create"
+                                ) {
                                     0.dp
                                 } else {
                                     13.dp
@@ -168,7 +170,9 @@ fun BottomNavigationBar(
                             )
 
                             val createLabelAlpha by animateFloatAsState(
-                                targetValue = if (isCreateExpanded) {
+                                targetValue = if (
+                                    isCreateExpanded && item.id == "create"
+                                ) {
                                     0f
                                 } else {
                                     1f
@@ -180,7 +184,7 @@ fun BottomNavigationBar(
                                 label = "createLabelAlpha"
                             )
 
-                            // Área fixa para os ícones
+                            // Área dos ícones
                             Box(
                                 modifier = Modifier.height(36.dp),
                                 contentAlignment = Alignment.Center
@@ -228,7 +232,6 @@ fun BottomNavigationBar(
                                         label = "createPlusColor"
                                     )
 
-                                    // Botão circular animado
                                     Box(
                                         modifier = Modifier
                                             .size(36.dp)
@@ -250,7 +253,6 @@ fun BottomNavigationBar(
                                             val centerX = size.width / 2
                                             val centerY = size.height / 2
 
-                                            // Linha horizontal
                                             drawLine(
                                                 color = plusColor,
                                                 start = Offset(
@@ -265,7 +267,6 @@ fun BottomNavigationBar(
                                                 cap = StrokeCap.Round
                                             )
 
-                                            // Linha vertical
                                             drawLine(
                                                 color = plusColor,
                                                 start = Offset(
@@ -289,7 +290,6 @@ fun BottomNavigationBar(
                                     modifier = Modifier.height(3.dp)
                                 )
 
-                                // Texto desaparece e libera espaço gradualmente
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -320,7 +320,6 @@ fun BottomNavigationBar(
                                     )
                                 }
                             } else {
-                                // Nome dos demais itens
                                 Text(
                                     text = item.label,
                                     modifier = Modifier
