@@ -6,18 +6,24 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.material3.Scaffold
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.paulolevill.listen.mobile.ui.components.AmbientBackground
 import com.paulolevill.listen.mobile.ui.player.PlayerScreen
 import com.paulolevill.listen.mobile.ui.theme.ListenTheme
+
+private val StatusBarBackground = Color(0xFF141416)
 
 class MainActivity : ComponentActivity() {
 
@@ -60,6 +66,18 @@ class MainActivity : ComponentActivity() {
                                 )
                         )
                     }
+
+                    // Preenche somente a região da barra de status.
+                    // Não altera a medição nem a posição do conteúdo.
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .windowInsetsTopHeight(
+                                WindowInsets.statusBars
+                            )
+                            .background(StatusBarBackground)
+                    )
                 }
             }
         }

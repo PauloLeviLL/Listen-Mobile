@@ -156,7 +156,7 @@ fun HomeScreen(
                                 .weight(1f)
                                 .fillMaxWidth()
                         ) {
-                            // Topbar
+                            // Topbar: dimensões e posição originais.
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -188,7 +188,7 @@ fun HomeScreen(
                                 }
                             }
 
-                            // Conteúdo principal da Home
+                            // Conteúdo principal da Home.
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
@@ -237,7 +237,7 @@ fun HomeScreen(
                 }
             }
 
-            // Transição única entre MiniPlayer e painel Criar
+            // Transição única entre MiniPlayer e painel Criar.
             AnimatedContent(
                 targetState = isCreateExpanded,
                 transitionSpec = {
@@ -302,7 +302,7 @@ fun HomeScreen(
                 label = "createPanelTransition"
             ) { expanded ->
                 if (expanded) {
-                    // Painel Criar
+                    // Painel Criar.
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -370,7 +370,7 @@ fun HomeScreen(
                 }
             }
 
-            // Tabbar sempre visível
+            // Tabbar sempre visível.
             BottomNavigationBar(
                 items = navigationItems,
                 selectedItemId = selectedNavigationItem,
