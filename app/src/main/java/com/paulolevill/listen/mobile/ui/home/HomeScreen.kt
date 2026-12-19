@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -70,55 +71,49 @@ fun HomeScreen(
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(0.dp)
-            ) {
-                HomeHeader(
-                    onSearchClick = onSearchClick,
-                    onNotificationsClick = onNotificationsClick,
-                    onHistoryClick = onHistoryClick
+            HomeHeader(
+                onSearchClick = onSearchClick,
+                onNotificationsClick = onNotificationsClick,
+                onHistoryClick = onHistoryClick
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            CategoryFilters(
+                categories = HomeCategories,
+                selectedCategory = selectedCategory,
+                onCategorySelected = { selectedCategory = it }
+            )
+
+            Spacer(modifier = Modifier.height(28.dp))
+
+            RecommendationsSection(
+                onQueueClick = onQueueClick,
+                onPlayClick = onPlayRecommendations
+            )
+
+            if (tracks.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(20.dp))
+
+                RecommendedTracksGrid(
+                    tracks = tracks,
+                    onTrackClick = onTrackClick
                 )
-
-                Spacer(modifier = Modifier.height(24.dp))
-
-                CategoryFilters(
-                    categories = HomeCategories,
-                    selectedCategory = selectedCategory,
-                    onCategorySelected = {
-                        selectedCategory = it
-                    }
-                )
-
-                Spacer(modifier = Modifier.height(28.dp))
-
-                RecommendationsSection(
-                    onQueueClick = onQueueClick,
-                    onPlayClick = onPlayRecommendations
-                )
-
-                if (tracks.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    RecommendedTracksGrid(
-                        tracks = tracks,
-                        onTrackClick = onTrackClick
-                    )
-                }
-
-                if (albums.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(32.dp))
-
-                    RecommendedAlbumsSection(
-                        title = "Álbuns recomendados",
-                        albums = albums,
-                        onAlbumClick = onAlbumClick
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(24.dp))
             }
+
+            if (albums.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(32.dp))
+
+                RecommendedAlbumsSection(
+                    title = "Álbuns recomendados",
+                    albums = albums,
+                    onAlbumClick = onAlbumClick
+                )
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
         }
 
         MiniPlayer(

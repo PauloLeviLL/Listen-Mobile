@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -38,27 +40,34 @@ fun RecommendedAlbumCard(
     Column(
         modifier = modifier
             .width(148.dp)
-            .clickable { onClick(album) },
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .clickable {
+                onClick(album)
+            },
+        verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
-        if (album.cover != null) {
-            Image(
-                painter = album.cover,
-                contentDescription = "Capa do álbum ${album.title}",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-                    .clip(RoundedCornerShape(10.dp)),
-                contentScale = ContentScale.Crop
-            )
-        } else {
-            androidx.compose.foundation.layout.Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF222226))
-            )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF222226)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (album.cover != null) {
+                Image(
+                    painter = album.cover,
+                    contentDescription = "Capa do álbum ${album.title}",
+                    modifier = Modifier.fillMaxWidth(),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Text(
+                    text = "Listen",
+                    color = Color(0xFF52525B),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
 
         Column(
@@ -68,6 +77,7 @@ fun RecommendedAlbumCard(
                 text = album.title,
                 color = Color.White,
                 fontSize = 14.sp,
+                lineHeight = 18.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -77,6 +87,7 @@ fun RecommendedAlbumCard(
                 text = album.artist,
                 color = Color(0xFFA1A1AA),
                 fontSize = 12.sp,
+                lineHeight = 16.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

@@ -37,7 +37,7 @@ fun CategoryFilters(
                 modifier = Modifier.clickable {
                     onCategorySelected(category)
                 },
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(7.dp),
                 color = if (isSelected) {
                     Color.White
                 } else {
@@ -47,15 +47,15 @@ fun CategoryFilters(
                 Text(
                     text = category,
                     modifier = Modifier.padding(
-                        horizontal = 16.dp,
-                        vertical = 9.dp
+                        horizontal = 14.dp,
+                        vertical = 7.dp
                     ),
                     color = if (isSelected) {
                         Color(0xFF0D0D0F)
                     } else {
                         Color(0xFFA1A1AA)
                     },
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     fontWeight = if (isSelected) {
                         FontWeight.SemiBold
                     } else {

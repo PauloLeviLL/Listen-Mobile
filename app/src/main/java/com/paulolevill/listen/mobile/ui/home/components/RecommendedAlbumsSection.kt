@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,16 +31,17 @@ fun RecommendedAlbumsSection(
         Text(
             text = title,
             color = Color.White,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold
+            fontSize = 21.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.3).sp
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         Row(
-            modifier = Modifier.horizontalScroll(
-                rememberScrollState()
-            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             albums.forEach { album ->
@@ -48,6 +50,8 @@ fun RecommendedAlbumsSection(
                     onClick = onAlbumClick
                 )
             }
+
+            Spacer(modifier = Modifier.width(4.dp))
         }
     }
 }

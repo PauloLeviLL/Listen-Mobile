@@ -1,23 +1,28 @@
 
 package com.paulolevill.listen.mobile.ui.home.components
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 
 @Composable
 fun RecommendationsSection(
@@ -31,23 +36,25 @@ fun RecommendationsSection(
         Text(
             text = "Feito para você",
             color = Color.White,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold
+            fontSize = 21.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.3).sp
         )
 
-        Spacer(modifier = Modifier.padding(top = 5.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         Text(
             text = "Ranking baseado no seu tempo ouvido, conclusões e skips.",
             color = Color(0xFFA1A1AA),
-            fontSize = 12.sp,
-            lineHeight = 17.sp
+            fontSize = 13.sp,
+            lineHeight = 18.sp
         )
 
-        Spacer(modifier = Modifier.padding(top = 16.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
                 modifier = Modifier.clickable(
@@ -63,7 +70,8 @@ fun RecommendationsSection(
                         vertical = 10.dp
                     ),
                     color = Color(0xFFA1A1AA),
-                    fontSize = 13.sp
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
                 )
             }
 
@@ -74,17 +82,43 @@ fun RecommendationsSection(
                 shape = RoundedCornerShape(8.dp),
                 color = Color.White
             ) {
-                Text(
-                    text = "▶  Tocar",
+                Row(
                     modifier = Modifier.padding(
-                        horizontal = 18.dp,
+                        horizontal = 17.dp,
                         vertical = 10.dp
                     ),
-                    color = Color(0xFF0D0D0F),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PlayIcon()
+
+                    Text(
+                        text = "Tocar",
+                        color = Color(0xFF0D0D0F),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun PlayIcon() {
+    Canvas(
+        modifier = Modifier.size(12.dp)
+    ) {
+        val path = Path().apply {
+            moveTo(size.width * 0.18f, size.height * 0.08f)
+            lineTo(size.width * 0.88f, size.height * 0.5f)
+            lineTo(size.width * 0.18f, size.height * 0.92f)
+            close()
+        }
+
+        drawPath(
+            path = path,
+            color = Color(0xFF0D0D0F)
+        )
     }
 }
