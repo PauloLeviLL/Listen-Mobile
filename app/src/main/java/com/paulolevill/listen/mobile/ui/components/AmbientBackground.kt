@@ -59,7 +59,6 @@ float layered(float2 p) {
     float sum = 0.0;
     float weight = 0.55;
 
-    // Preset tide: turbulence 0.2 = 2 layers.
     for (int i = 0; i < 2; i++) {
         sum += weight * noise(p);
 
@@ -75,20 +74,16 @@ float layered(float2 p) {
 }
 
 half4 main(float2 fragCoord) {
-    // Preset tide settings.
     const float scale = 0.6;
     const float rotation = -20.0;
     const float densityValue = 0.4;
-    const float softness = 1.0;
     const float warp = 0.8;
     const float speed = 0.5;
 
-    // Convert physical pixels to density-independent coordinates.
     float2 p = (
         fragCoord - 0.5 * resolution
     ) / density * mix(0.0065, 0.0012, scale);
 
-    // Original rotation.
     float angle = rotation * 0.01745329252;
     float c = cos(angle);
     float s = sin(angle);
@@ -99,10 +94,8 @@ half4 main(float2 fragCoord) {
     );
 
     float t = 0.15 * time * speed;
-
     float2 drift = float2(t, -0.6 * t);
 
-    // First domain-warp layer.
     float2 q = 0.6 * p;
 
     float2 first = float2(
@@ -110,7 +103,6 @@ half4 main(float2 fragCoord) {
         layered(q + float2(5.3, -2.1) - drift)
     );
 
-    // Second domain-warp layer.
     float2 second = float2(
         layered(q + 1.8 * first + float2(-4.6, 7.2) + drift.yx),
         layered(q + 1.8 * first + float2(8.1, 1.4) - 0.5 * drift)
@@ -118,32 +110,36 @@ half4 main(float2 fragCoord) {
 
     float2 w = p + 1.8 * warp * second;
 
-    // Original bands pattern.
     float frequency = mix(0.5, 3.5, densityValue);
 
     float field = 0.5 + 0.5 * sin(
         3.14159265 * frequency * w.y
     );
 
-    // Three monochromatic Listen colors.
+    // Paleta Listen: preto predominante e cinzas discretos.
     half3 color0 = half3(0.0353, 0.0353, 0.0431); // #09090B
-    half3 color1 = half3(0.1412, 0.1412, 0.1569); // #242428
-    half3 color2 = half3(0.3255, 0.3255, 0.3569); // #53535B
+    half3 color1 = half3(0.1020, 0.1020, 0.1137); // #1A1A1D
+    half3 color2 = half3(0.2039, 0.2039, 0.2235); // #34343A
 
-    float x = clamp(field, 0.0, 1.0) * 2.0;
+    // A maior parte da imagem permanece no preto.
+    // O cinza aparece gradualmente em regiões menores.
+    float darkTransition = smoothstep(0.62, 0.90, field);
+    float lightTransition = smoothstep(0.94, 0.995, field);
 
-    float blend = smoothstep(
-        0.0,
-        1.0,
-        fract(x)
+    half3 color = mix(
+        color0,
+        color1,
+        half(darkTransition)
     );
 
-    half3 color = x < 1.0
-        ? mix(color0, color1, half(blend))
-        : mix(color1, color2, half(blend));
+    color = mix(
+        color,
+        color2,
+        half(lightTransition)
+    );
 
-    // Subtle film grain.
-    float grain = (hash(floor(fragCoord * 0.5)) - 0.5) * 0.015;
+    // Granulação mais discreta.
+    float grain = (hash(floor(fragCoord * 0.5)) - 0.5) * 0.008;
     color += half3(grain);
 
     return half4(color, 1.0);
@@ -176,7 +172,9 @@ fun AmbientBackground(
         }
     }
 
-    val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+    val paint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG)
+    }
 
     Canvas(modifier = modifier.fillMaxSize()) {
         if (shader != null) {
@@ -202,11 +200,14 @@ fun AmbientBackground(
         } else {
             drawRect(
                 brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF09090B),
-                        Color(0xFF242428),
-                        Color(0xFF53535B),
-                        Color(0xFF09090B)
+                    colorStops = arrayOf(
+                        0.0f to Color(0xFF09090B),
+                        0.20f to Color(0xFF09090B),
+                        0.40f to Color(0xFF101013),
+                        0.60f to Color(0xFF09090B),
+                        0.78f to Color(0xFF1A1A1D),
+                        0.88f to Color(0xFF34343A),
+                        1.0f to Color(0xFF09090B)
                     )
                 )
             )
