@@ -4,6 +4,7 @@ package com.paulolevill.listen.mobile.ui.home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,13 +15,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +37,7 @@ import com.paulolevill.listen.mobile.ui.home.components.RecommendedAlbumsSection
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedTrackUi
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedTracksGrid
 import com.paulolevill.listen.mobile.ui.home.components.RecommendationsSection
+import com.paulolevill.listen.mobile.ui.library.LibraryScreen
 import com.paulolevill.listen.mobile.ui.search.SearchScreen
 
 private val HomeCategories = listOf(
@@ -82,6 +82,7 @@ fun HomeScreen(
     }
 
     val density = LocalDensity.current
+
     val statusBarHeight = with(density) {
         WindowInsets.statusBars.getTop(this).toDp()
     }
@@ -89,100 +90,128 @@ fun HomeScreen(
     Column(
         modifier = modifier.fillMaxSize()
     ) {
-        if (selectedNavigationItem == "search") {
-            SearchScreen(
-                recentSearches = recentSearches,
-                onBack = {
-                    onNavigationItemSelected("home")
-                },
-                onSearchSubmitted = { search ->
-                    recentSearches.remove(search)
-                    recentSearches.add(0, search)
+        when (selectedNavigationItem) {
 
-                    if (recentSearches.size > 20) {
-                        recentSearches.removeAt(recentSearches.lastIndex)
-                    }
-                },
-                onRemoveRecentSearch = { search ->
-                    recentSearches.remove(search)
-                },
-                modifier = Modifier.weight(1f)
-            )
-        } else {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) {
-                // Topbar estendida até o início da tela.
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .offset(y = -statusBarHeight)
-                        .background(HomeTopBarBackground)
-                        .padding(top = statusBarHeight)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp)
-                            .padding(top = 8.dp, bottom = 12.dp)
-                            .height(48.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        HomeHeader()
+            // Busca
+            "search" -> {
+                SearchScreen(
+                    recentSearches = recentSearches,
+                    onBack = {
+                        onNavigationItemSelected("home")
+                    },
+                    onSearchSubmitted = { search ->
+                        recentSearches.remove(search)
+                        recentSearches.add(0, search)
 
-                        CategoryFilters(
-                            categories = HomeCategories,
-                            selectedCategory = selectedCategory,
-                            onCategorySelected = { category ->
-                                selectedCategory = category
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
+                        if (recentSearches.size > 20) {
+                            recentSearches.removeAt(
+                                recentSearches.lastIndex
+                            )
+                        }
+                    },
+                    onRemoveRecentSearch = { search ->
+                        recentSearches.remove(search)
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
 
-                // Conteúdo principal da Home.
+            // Biblioteca
+            "library" -> {
+                LibraryScreen(
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // Início e demais destinos ainda não implementados
+            else -> {
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp)
                 ) {
-                    Spacer(modifier = Modifier.height(28.dp))
+                    // Topbar
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .offset(y = -statusBarHeight)
+                            .background(HomeTopBarBackground)
+                            .padding(top = statusBarHeight)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                                .padding(
+                                    top = 8.dp,
+                                    bottom = 12.dp
+                                )
+                                .height(48.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            HomeHeader()
 
-                    RecommendationsSection(
-                        onQueueClick = onQueueClick,
-                        onPlayClick = onPlayRecommendations
-                    )
-
-                    if (tracks.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(20.dp))
-
-                        RecommendedTracksGrid(
-                            tracks = tracks,
-                            onTrackClick = onTrackClick
-                        )
+                            CategoryFilters(
+                                categories = HomeCategories,
+                                selectedCategory = selectedCategory,
+                                onCategorySelected = { category ->
+                                    selectedCategory = category
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
 
-                    if (albums.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(32.dp))
+                    // Conteúdo principal da Home
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp)
+                    ) {
+                        Spacer(
+                            modifier = Modifier.height(28.dp)
+                        )
 
-                        RecommendedAlbumsSection(
-                            title = "Álbuns recomendados",
-                            albums = albums,
-                            onAlbumClick = onAlbumClick
+                        RecommendationsSection(
+                            onQueueClick = onQueueClick,
+                            onPlayClick = onPlayRecommendations
+                        )
+
+                        if (tracks.isNotEmpty()) {
+                            Spacer(
+                                modifier = Modifier.height(20.dp)
+                            )
+
+                            RecommendedTracksGrid(
+                                tracks = tracks,
+                                onTrackClick = onTrackClick
+                            )
+                        }
+
+                        if (albums.isNotEmpty()) {
+                            Spacer(
+                                modifier = Modifier.height(32.dp)
+                            )
+
+                            RecommendedAlbumsSection(
+                                title = "Álbuns recomendados",
+                                albums = albums,
+                                onAlbumClick = onAlbumClick
+                            )
+                        }
+
+                        Spacer(
+                            modifier = Modifier.height(24.dp)
                         )
                     }
-
-                    Spacer(modifier = Modifier.height(24.dp))
                 }
             }
         }
 
+        // MiniPlayer permanece em todas as telas
         MiniPlayer(
             title = playerTitle,
             artist = playerArtist,
@@ -193,6 +222,7 @@ fun HomeScreen(
             onClick = onMiniPlayerClick
         )
 
+        // Navegação inferior permanece em todas as telas
         BottomNavigationBar(
             items = navigationItems,
             selectedItemId = selectedNavigationItem,

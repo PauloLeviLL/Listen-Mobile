@@ -112,14 +112,9 @@ fun PlayerScreen(
             icon = painterResource(R.drawable.ic_library)
         ),
         BottomNavigationItemUi(
-            id = "queue",
-            label = "Na fila",
-            icon = painterResource(R.drawable.ic_queue)
-        ),
-        BottomNavigationItemUi(
-            id = "profile",
-            label = "Perfil",
-            icon = painterResource(R.drawable.ic_profile)
+            id = "create",
+            label = "Criar",
+            icon = null
         )
     )
 
