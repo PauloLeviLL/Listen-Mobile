@@ -3,20 +3,22 @@ package com.paulolevill.listen.mobile.ui.player
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.media3.common.Player
-import androidx.compose.ui.res.painterResource
 import com.paulolevill.listen.mobile.R
 import com.paulolevill.listen.mobile.playback.PlaybackController
 import com.paulolevill.listen.mobile.ui.home.HomeScreen
 import com.paulolevill.listen.mobile.ui.home.components.BottomNavigationItemUi
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedAlbumUi
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedTrackUi
+import kotlinx.coroutines.delay
 
 @Composable
 fun PlayerScreen(
@@ -37,6 +39,7 @@ fun PlayerScreen(
 
     DisposableEffect(lifecycleOwner) {
         val observer = object : DefaultLifecycleObserver {
+
             override fun onStart(owner: LifecycleOwner) {
                 if (connectionState.value == ConnectionState.Connecting) return
 
@@ -73,6 +76,26 @@ fun PlayerScreen(
     val isPlaying = controller?.isPlaying?.value == true
     val isBuffering = controller?.playbackState?.value == Player.STATE_BUFFERING
 
+    val currentPosition = controller?.currentPosition?.value ?: 0L
+    val duration = controller?.duration?.value ?: 0L
+
+    val playerProgress = if (duration > 0L) {
+        (currentPosition.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+
+    LaunchedEffect(controller, isPlaying, isBuffering) {
+        if (controller != null) {
+            controller.updateProgress()
+
+            while (isPlaying && !isBuffering) {
+                delay(250)
+                controller.updateProgress()
+            }
+        }
+    }
+
     val navigationItems = listOf(
         BottomNavigationItemUi(
             id = "home",
@@ -108,6 +131,7 @@ fun PlayerScreen(
         playerArtist = currentArtist,
         isPlaying = isPlaying,
         playerCover = null,
+        playerProgress = playerProgress,
         navigationItems = navigationItems,
         selectedNavigationItem = selectedNavigationItem.value,
         onNavigationItemSelected = {

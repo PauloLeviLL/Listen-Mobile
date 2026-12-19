@@ -1,7 +1,6 @@
 
 package com.paulolevill.listen.mobile.ui.home
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,6 +44,7 @@ fun HomeScreen(
     playerArtist: String,
     isPlaying: Boolean,
     playerCover: Painter?,
+    playerProgress: Float,
     navigationItems: List<BottomNavigationItemUi>,
     selectedNavigationItem: String,
     onNavigationItemSelected: (String) -> Unit,
@@ -84,7 +84,9 @@ fun HomeScreen(
             CategoryFilters(
                 categories = HomeCategories,
                 selectedCategory = selectedCategory,
-                onCategorySelected = { selectedCategory = it }
+                onCategorySelected = {
+                    selectedCategory = it
+                }
             )
 
             Spacer(modifier = Modifier.height(28.dp))
@@ -121,6 +123,7 @@ fun HomeScreen(
             artist = playerArtist,
             isPlaying = isPlaying,
             cover = playerCover,
+            progress = playerProgress,
             onPlayPause = onPlayPause,
             onClick = onMiniPlayerClick
         )
