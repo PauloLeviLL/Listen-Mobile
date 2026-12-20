@@ -44,6 +44,10 @@ fun PlayerScreen(
         mutableStateOf<Playlist?>(null)
     }
 
+    val isAddingTracks = remember {
+        mutableStateOf(false)
+    }
+
     val playlistRepository = remember(lifecycleOwner) {
         PlaylistRepository(lifecycleOwner as Context)
     }
@@ -146,6 +150,7 @@ fun PlayerScreen(
 
             playlists.add(playlist)
             selectedPlaylist.value = playlist
+            isAddingTracks.value = false
             selectedNavigationItem.value = "library"
         },
 
@@ -159,6 +164,7 @@ fun PlayerScreen(
         selectedNavigationItem = selectedNavigationItem.value,
 
         onNavigationItemSelected = { item ->
+            isAddingTracks.value = false
             selectedPlaylist.value = null
             selectedNavigationItem.value = item
         },
@@ -167,6 +173,7 @@ fun PlayerScreen(
         onAlbumClick = {},
 
         onQueueClick = {
+            isAddingTracks.value = false
             selectedPlaylist.value = null
             selectedNavigationItem.value = "queue"
         },
@@ -186,10 +193,12 @@ fun PlayerScreen(
         selectedPlaylist = selectedPlaylist.value,
 
         onPlaylistClick = { playlist ->
+            isAddingTracks.value = false
             selectedPlaylist.value = playlist
         },
 
         onPlaylistBack = {
+            isAddingTracks.value = false
             selectedPlaylist.value = null
         },
 
@@ -261,7 +270,13 @@ fun PlayerScreen(
         },
 
         onPlaylistAddTracks = {
-            // Adição de músicas será integrada ao catálogo posteriormente.
+            isAddingTracks.value = true
+        },
+
+        isAddingTracks = isAddingTracks.value,
+
+        onAddTracksBack = {
+            isAddingTracks.value = false
         },
 
         modifier = modifier

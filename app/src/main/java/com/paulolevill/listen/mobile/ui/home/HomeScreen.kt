@@ -16,9 +16,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -37,6 +39,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,6 +58,7 @@ import com.paulolevill.listen.mobile.ui.library.LibraryScreen
 import com.paulolevill.listen.mobile.ui.playlist.CreatePlaylistScreen
 import com.paulolevill.listen.mobile.ui.playlist.PlaylistScreen
 import com.paulolevill.listen.mobile.ui.search.SearchScreen
+import com.paulolevill.listen.mobile.ui.playlist.AddTracksScreen
 
 private val HomeCategories = listOf(
     "Tudo",
@@ -94,6 +98,8 @@ fun HomeScreen(
     onPlaylistVisibilityChange: (Boolean) -> Unit = {},
     onPlaylistShare: () -> Unit = {},
     onPlaylistAddTracks: () -> Unit = {},
+    isAddingTracks: Boolean = false,
+    onAddTracksBack: () -> Unit = {},
     modifier: Modifier = Modifier,
     onSearchClick: () -> Unit = {},
     onNotificationsClick: () -> Unit = {},
@@ -136,16 +142,24 @@ fun HomeScreen(
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            Column(
-                modifier = Modifier.fillMaxSize()
-            ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .blur(blurRadius)
-                ) {
-                    if (selectedPlaylist != null) {
+            val imeInsets = WindowInsets.ime
+            val isAddTracksActive = isAddingTracks && selectedPlaylist != null
+
+            Layout(
+                modifier = Modifier.fillMaxSize(),
+                content = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .blur(blurRadius)
+                    ) {
+                    if (isAddingTracks && selectedPlaylist != null) {
+                        AddTracksScreen(
+                            playlistName = selectedPlaylist.name,
+                            onBack = onAddTracksBack,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else if (selectedPlaylist != null) {
                         PlaylistScreen(
                             playlist = selectedPlaylist,
                             onBack = onPlaylistBack,
@@ -278,8 +292,12 @@ fun HomeScreen(
                     }
                 }
 
-                // Transição única entre MiniPlayer e painel Criar.
-                AnimatedContent(
+                    // Conjunto inferior: MiniPlayer / painel Criar + Tabbar.
+                    Column(
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        // Transição única entre MiniPlayer e painel Criar.
+                        AnimatedContent(
                     targetState = isCreateExpanded,
                     transitionSpec = {
                         if (targetState) {
@@ -416,16 +434,62 @@ fun HomeScreen(
                     }
                 }
 
-                // Tabbar sempre visível.
-                BottomNavigationBar(
-                    items = navigationItems,
-                    selectedItemId = selectedNavigationItem,
-                    onItemSelected = onNavigationItemSelected,
-                    isCreateExpanded = isCreateExpanded,
-                    onCreateExpandedChange = { expanded ->
-                        isCreateExpanded = expanded
+                        // Tabbar sempre visível.
+                        BottomNavigationBar(
+                            items = navigationItems,
+                            selectedItemId = selectedNavigationItem,
+                            onItemSelected = onNavigationItemSelected,
+                            isCreateExpanded = isCreateExpanded,
+                            onCreateExpandedChange = { expanded ->
+                                isCreateExpanded = expanded
+                            }
+                        )
                     }
+                }
+            ) { measurables, constraints ->
+                val contentMeasurable = measurables[0]
+                val bottomBarMeasurable = measurables[1]
+
+                val bottomBarPlaceable = bottomBarMeasurable.measure(
+                    constraints.copy(minHeight = 0)
                 )
+
+                val imeBottom = if (isAddTracksActive) {
+                    imeInsets.getBottom(this)
+                } else {
+                    0
+                }
+
+                val reservedBottom = maxOf(bottomBarPlaceable.height, imeBottom)
+                val contentHeight = if (constraints.hasBoundedHeight) {
+                    (constraints.maxHeight - reservedBottom).coerceAtLeast(0)
+                } else {
+                    constraints.maxHeight
+                }
+
+                val contentPlaceable = contentMeasurable.measure(
+                    constraints.copy(
+                        minHeight = if (constraints.hasBoundedHeight) contentHeight else 0,
+                        maxHeight = contentHeight
+                    )
+                )
+
+                val layoutHeight = if (constraints.hasBoundedHeight) {
+                    constraints.maxHeight
+                } else {
+                    contentPlaceable.height + bottomBarPlaceable.height
+                }
+
+                layout(constraints.maxWidth, layoutHeight) {
+                    bottomBarPlaceable.placeRelative(
+                        x = 0,
+                        y = layoutHeight - bottomBarPlaceable.height
+                    )
+                    contentPlaceable.placeRelative(
+                        x = 0,
+                        y = 0
+                    )
+                }
             }
         }
     }
