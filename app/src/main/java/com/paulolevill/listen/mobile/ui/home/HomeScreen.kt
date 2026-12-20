@@ -4,6 +4,7 @@ package com.paulolevill.listen.mobile.ui.home
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -62,6 +63,7 @@ import com.paulolevill.listen.mobile.ui.playlist.AddTracksScreen
 import com.paulolevill.listen.mobile.ui.playlist.CreatePlaylistScreen
 import com.paulolevill.listen.mobile.ui.playlist.PlaylistScreen
 import com.paulolevill.listen.mobile.ui.search.SearchScreen
+import com.paulolevill.listen.mobile.ui.settings.SettingsScreen
 
 private val HomeCategories = listOf(
     "Tudo",
@@ -106,7 +108,11 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     onSearchClick: () -> Unit = {},
     onNotificationsClick: () -> Unit = {},
-    onHistoryClick: () -> Unit = {}
+    onHistoryClick: () -> Unit = {},
+    defaultVolume: Float = 1f,
+    reduceMotion: Boolean = false,
+    onDefaultVolumeChange: (Float) -> Unit = {},
+    onReduceMotionChange: (Boolean) -> Unit = {}
 ) {
     var selectedCategory by remember {
         mutableStateOf("Tudo")
@@ -124,16 +130,24 @@ fun HomeScreen(
         mutableStateOf(false)
     }
 
+    var isSettingsOpen by remember {
+        mutableStateOf(false)
+    }
+
     BackHandler(enabled = isProfileDrawerOpen) {
         isProfileDrawerOpen = false
     }
 
     val blurRadius by animateDpAsState(
         targetValue = if (isCreateExpanded) 3.dp else 0.dp,
-        animationSpec = spring(
-            dampingRatio = 0.9f,
-            stiffness = 300f
-        ),
+        animationSpec = if (reduceMotion) {
+            snap()
+        } else {
+            spring(
+                dampingRatio = 0.9f,
+                stiffness = 300f
+            )
+        },
         label = "createBackgroundBlur"
     )
 
@@ -164,7 +178,18 @@ fun HomeScreen(
                             .fillMaxWidth()
                             .blur(blurRadius)
                     ) {
-                        if (isAddingTracks && selectedPlaylist != null) {
+                        if (isSettingsOpen) {
+                        SettingsScreen(
+                            defaultVolume = defaultVolume,
+                            reduceMotion = reduceMotion,
+                            onDefaultVolumeChange = onDefaultVolumeChange,
+                            onReduceMotionChange = onReduceMotionChange,
+                            onBack = {
+                                isSettingsOpen = false
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else if (isAddingTracks && selectedPlaylist != null) {
                             AddTracksScreen(
                                 playlistName = selectedPlaylist.name,
                                 onBack = onAddTracksBack,
@@ -315,7 +340,9 @@ fun HomeScreen(
                         AnimatedContent(
                             targetState = isCreateExpanded,
                             transitionSpec = {
-                                if (targetState) {
+                                if (reduceMotion) {
+                                    fadeIn(snap()) togetherWith fadeOut(snap())
+                                } else if (targetState) {
                                     (
                                             slideInVertically(
                                                 animationSpec = spring(
@@ -453,7 +480,10 @@ fun HomeScreen(
                         BottomNavigationBar(
                             items = navigationItems,
                             selectedItemId = selectedNavigationItem,
-                            onItemSelected = onNavigationItemSelected,
+                            onItemSelected = { item ->
+                                isSettingsOpen = false
+                                onNavigationItemSelected(item)
+                            },
                             isCreateExpanded = isCreateExpanded,
                             onCreateExpandedChange = { expanded ->
                                 isCreateExpanded = expanded
@@ -517,7 +547,12 @@ fun HomeScreen(
             onRecentesClick = {
                 isProfileDrawerOpen = false
                 onHistoryClick()
-            }
+            },
+            onSettingsClick = {
+                isProfileDrawerOpen = false
+                isSettingsOpen = true
+            },
+            reduceMotion = reduceMotion
         )
     }
 }

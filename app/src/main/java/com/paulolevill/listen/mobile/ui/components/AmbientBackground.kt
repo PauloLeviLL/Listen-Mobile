@@ -148,12 +148,18 @@ half4 main(float2 fragCoord) {
 
 @Composable
 fun AmbientBackground(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    reduceMotion: Boolean = false
 ) {
     val time = remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current.density
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion) {
+            time.floatValue = 0f
+            return@LaunchedEffect
+        }
+
         var start = 0L
 
         while (true) {

@@ -26,7 +26,11 @@ import kotlinx.coroutines.delay
 @Composable
 fun PlayerScreen(
     lifecycleOwner: LifecycleOwner,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    defaultVolume: Float = 1f,
+    reduceMotion: Boolean = false,
+    onDefaultVolumeChange: (Float) -> Unit = {},
+    onReduceMotionChange: (Boolean) -> Unit = {}
 ) {
     val controllerState = remember {
         mutableStateOf<PlaybackController?>(null)
@@ -91,6 +95,10 @@ fun PlayerScreen(
     }
 
     val controller = controllerState.value
+
+    LaunchedEffect(controller, defaultVolume) {
+        controller?.setVolume(defaultVolume)
+    }
 
     val currentTitle = controller?.currentTitle?.value ?: "Nenhuma música"
     val currentArtist = controller?.currentArtist?.value ?: "Listen"
@@ -278,6 +286,11 @@ fun PlayerScreen(
         onAddTracksBack = {
             isAddingTracks.value = false
         },
+
+        defaultVolume = defaultVolume,
+        reduceMotion = reduceMotion,
+        onDefaultVolumeChange = onDefaultVolumeChange,
+        onReduceMotionChange = onReduceMotionChange,
 
         modifier = modifier
     )

@@ -97,6 +97,10 @@ class PlaybackController private constructor(
         }
     }
 
+    fun setVolume(volume: Float) {
+        mediaController.volume = volume.coerceIn(0f, 1f)
+    }
+
     fun disconnect() {
         if (isConnected.value) {
             mediaController.removeListener(playbackStateListener)

@@ -16,9 +16,14 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import com.paulolevill.listen.mobile.data.settings.SettingsRepository
 import com.paulolevill.listen.mobile.ui.components.AmbientBackground
 import com.paulolevill.listen.mobile.ui.player.PlayerScreen
 import com.paulolevill.listen.mobile.ui.theme.ListenTheme
@@ -44,12 +49,20 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
+            val settingsRepository = remember {
+                SettingsRepository(applicationContext)
+            }
+            var userSettings by remember {
+                mutableStateOf(settingsRepository.getSettings())
+            }
+
             ListenTheme {
                 Box(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     AmbientBackground(
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize(),
+                        reduceMotion = userSettings.reduceMotion
                     )
 
                     Scaffold(
@@ -59,6 +72,14 @@ class MainActivity : ComponentActivity() {
                     ) { innerPadding ->
                         PlayerScreen(
                             lifecycleOwner = this@MainActivity,
+                            defaultVolume = userSettings.defaultVolume,
+                            reduceMotion = userSettings.reduceMotion,
+                            onDefaultVolumeChange = { volume ->
+                                userSettings = settingsRepository.setDefaultVolume(volume)
+                            },
+                            onReduceMotionChange = { enabled ->
+                                userSettings = settingsRepository.setReduceMotion(enabled)
+                            },
                             modifier = Modifier
                                 .padding(innerPadding)
                                 .windowInsetsPadding(

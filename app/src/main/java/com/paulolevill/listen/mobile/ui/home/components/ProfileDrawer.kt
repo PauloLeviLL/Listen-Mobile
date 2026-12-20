@@ -2,6 +2,8 @@ package com.paulolevill.listen.mobile.ui.home.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -71,7 +73,8 @@ fun ProfileDrawer(
     onProfileClick: () -> Unit = {},
     onSettingsClick: () -> Unit = {},
     onFriendClick: (DrawerFriendItem) -> Unit = {},
-    onInviteFriendsClick: () -> Unit = {}
+    onInviteFriendsClick: () -> Unit = {},
+    reduceMotion: Boolean = false
 ) {
     if (visible) {
         BackHandler(onBack = onDismiss)
@@ -80,8 +83,16 @@ fun ProfileDrawer(
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing)),
-            exit = fadeOut(animationSpec = tween(200, easing = FastOutSlowInEasing))
+            enter = if (reduceMotion) {
+                EnterTransition.None
+            } else {
+                fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing))
+            },
+            exit = if (reduceMotion) {
+                ExitTransition.None
+            } else {
+                fadeOut(animationSpec = tween(200, easing = FastOutSlowInEasing))
+            }
         ) {
             Box(
                 modifier = Modifier
@@ -97,14 +108,22 @@ fun ProfileDrawer(
 
         AnimatedVisibility(
             visible = visible,
-            enter = slideInHorizontally(
-                initialOffsetX = { -it },
-                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
-            ) + fadeIn(animationSpec = tween(180)),
-            exit = slideOutHorizontally(
-                targetOffsetX = { -it },
-                animationSpec = tween(durationMillis = 230, easing = FastOutSlowInEasing)
-            ) + fadeOut(animationSpec = tween(180))
+            enter = if (reduceMotion) {
+                EnterTransition.None
+            } else {
+                slideInHorizontally(
+                    initialOffsetX = { -it },
+                    animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+                ) + fadeIn(animationSpec = tween(180))
+            },
+            exit = if (reduceMotion) {
+                ExitTransition.None
+            } else {
+                slideOutHorizontally(
+                    targetOffsetX = { -it },
+                    animationSpec = tween(durationMillis = 230, easing = FastOutSlowInEasing)
+                ) + fadeOut(animationSpec = tween(180))
+            }
         ) {
             Column(
                 modifier = Modifier
