@@ -1,4 +1,3 @@
-
 package com.paulolevill.listen.mobile.ui.home
 
 import androidx.compose.animation.AnimatedContent
@@ -11,6 +10,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.paulolevill.listen.mobile.data.playlist.Playlist
 import com.paulolevill.listen.mobile.ui.home.components.BottomNavigationBar
 import com.paulolevill.listen.mobile.ui.home.components.BottomNavigationItemUi
 import com.paulolevill.listen.mobile.ui.home.components.CategoryFilters
@@ -51,6 +52,8 @@ import com.paulolevill.listen.mobile.ui.home.components.RecommendedTrackUi
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedTracksGrid
 import com.paulolevill.listen.mobile.ui.home.components.RecommendationsSection
 import com.paulolevill.listen.mobile.ui.library.LibraryScreen
+import com.paulolevill.listen.mobile.ui.playlist.CreatePlaylistScreen
+import com.paulolevill.listen.mobile.ui.playlist.PlaylistScreen
 import com.paulolevill.listen.mobile.ui.search.SearchScreen
 
 private val HomeCategories = listOf(
@@ -67,6 +70,8 @@ private val HomeTopBarBackground = Color(0xFF141416)
 fun HomeScreen(
     tracks: List<RecommendedTrackUi>,
     albums: List<RecommendedAlbumUi>,
+    playlists: List<Playlist>,
+    onCreatePlaylist: (String) -> Unit,
     playerTitle: String,
     playerArtist: String,
     isPlaying: Boolean,
@@ -81,6 +86,14 @@ fun HomeScreen(
     onPlayRecommendations: () -> Unit,
     onPlayPause: () -> Unit,
     onMiniPlayerClick: () -> Unit,
+    selectedPlaylist: Playlist? = null,
+    onPlaylistClick: (Playlist) -> Unit = {},
+    onPlaylistBack: () -> Unit = {},
+    onPlaylistRename: (String) -> Unit = {},
+    onPlaylistCoverChange: (String?) -> Unit = {},
+    onPlaylistVisibilityChange: (Boolean) -> Unit = {},
+    onPlaylistShare: () -> Unit = {},
+    onPlaylistAddTracks: () -> Unit = {},
     modifier: Modifier = Modifier,
     onSearchClick: () -> Unit = {},
     onNotificationsClick: () -> Unit = {},
@@ -110,276 +123,310 @@ fun HomeScreen(
     Box(
         modifier = modifier.fillMaxSize()
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize()
-        ) {
+        if (selectedNavigationItem == "createPlaylist") {
+            CreatePlaylistScreen(
+                playlistNumber = playlists.size + 1,
+                onCancel = {
+                    onNavigationItemSelected("home")
+                },
+                onCreate = { name ->
+                    onCreatePlaylist(name)
+                    isCreateExpanded = false
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .blur(blurRadius)
+                modifier = Modifier.fillMaxSize()
             ) {
-                when (selectedNavigationItem) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .blur(blurRadius)
+                ) {
+                    if (selectedPlaylist != null) {
+                        PlaylistScreen(
+                            playlist = selectedPlaylist,
+                            onBack = onPlaylistBack,
+                            onRename = onPlaylistRename,
+                            onCoverChange = onPlaylistCoverChange,
+                            onShare = onPlaylistShare,
+                            onAddTracks = onPlaylistAddTracks,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        when (selectedNavigationItem) {
 
-                    "search" -> {
-                        SearchScreen(
-                            recentSearches = recentSearches,
-                            onBack = {
-                                onNavigationItemSelected("home")
-                            },
-                            onSearchSubmitted = { search ->
-                                recentSearches.remove(search)
-                                recentSearches.add(0, search)
+                            "search" -> {
+                                SearchScreen(
+                                    recentSearches = recentSearches,
+                                    onBack = {
+                                        onNavigationItemSelected("home")
+                                    },
+                                    onSearchSubmitted = { search ->
+                                        recentSearches.remove(search)
+                                        recentSearches.add(0, search)
 
-                                if (recentSearches.size > 20) {
-                                    recentSearches.removeAt(
-                                        recentSearches.lastIndex
-                                    )
+                                        if (recentSearches.size > 20) {
+                                            recentSearches.removeAt(
+                                                recentSearches.lastIndex
+                                            )
+                                        }
+                                    },
+                                    onRemoveRecentSearch = { search ->
+                                        recentSearches.remove(search)
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            "library" -> {
+                                LibraryScreen(
+                                    playlists = playlists,
+                                    onPlaylistClick = onPlaylistClick,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            else -> {
+                                // Home original restaurada.
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                ) {
+                                    // Topbar: dimensões e posição originais.
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .offset(y = 0.dp)
+                                            .background(HomeTopBarBackground)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 20.dp)
+                                                .padding(
+                                                    top = 8.dp,
+                                                    bottom = 12.dp
+                                                )
+                                                .height(48.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            HomeHeader()
+
+                                            CategoryFilters(
+                                                categories = HomeCategories,
+                                                selectedCategory = selectedCategory,
+                                                onCategorySelected = { category ->
+                                                    selectedCategory = category
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                    }
+
+                                    // Conteúdo principal da Home.
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth()
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(horizontal = 20.dp)
+                                    ) {
+                                        Spacer(
+                                            modifier = Modifier.height(28.dp)
+                                        )
+
+                                        RecommendationsSection(
+                                            onQueueClick = onQueueClick,
+                                            onPlayClick = onPlayRecommendations
+                                        )
+
+                                        if (tracks.isNotEmpty()) {
+                                            Spacer(
+                                                modifier = Modifier.height(20.dp)
+                                            )
+
+                                            RecommendedTracksGrid(
+                                                tracks = tracks,
+                                                onTrackClick = onTrackClick
+                                            )
+                                        }
+
+                                        if (albums.isNotEmpty()) {
+                                            Spacer(
+                                                modifier = Modifier.height(32.dp)
+                                            )
+
+                                            RecommendedAlbumsSection(
+                                                title = "Álbuns recomendados",
+                                                albums = albums,
+                                                onAlbumClick = onAlbumClick
+                                            )
+                                        }
+
+                                        Spacer(
+                                            modifier = Modifier.height(24.dp)
+                                        )
+                                    }
                                 }
-                            },
-                            onRemoveRecentSearch = { search ->
-                                recentSearches.remove(search)
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
+                            }
+                        }
                     }
+                }
 
-                    "library" -> {
-                        LibraryScreen(
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    else -> {
+                // Transição única entre MiniPlayer e painel Criar.
+                AnimatedContent(
+                    targetState = isCreateExpanded,
+                    transitionSpec = {
+                        if (targetState) {
+                            (
+                                    slideInVertically(
+                                        animationSpec = spring(
+                                            dampingRatio = 0.85f,
+                                            stiffness = 350f
+                                        ),
+                                        initialOffsetY = { height -> height }
+                                    ) + fadeIn(
+                                        animationSpec = spring(
+                                            dampingRatio = 0.9f,
+                                            stiffness = 350f
+                                        )
+                                    )
+                                    ) togetherWith (
+                                    slideOutVertically(
+                                        animationSpec = spring(
+                                            dampingRatio = 0.85f,
+                                            stiffness = 350f
+                                        ),
+                                        targetOffsetY = { height -> -height / 4 }
+                                    ) + fadeOut(
+                                        animationSpec = spring(
+                                            dampingRatio = 0.9f,
+                                            stiffness = 350f
+                                        )
+                                    )
+                                    )
+                        } else {
+                            (
+                                    slideInVertically(
+                                        animationSpec = spring(
+                                            dampingRatio = 0.85f,
+                                            stiffness = 350f
+                                        ),
+                                        initialOffsetY = { height -> height }
+                                    ) + fadeIn(
+                                        animationSpec = spring(
+                                            dampingRatio = 0.9f,
+                                            stiffness = 350f
+                                        )
+                                    )
+                                    ) togetherWith (
+                                    slideOutVertically(
+                                        animationSpec = spring(
+                                            dampingRatio = 0.85f,
+                                            stiffness = 350f
+                                        ),
+                                        targetOffsetY = { height -> height }
+                                    ) + fadeOut(
+                                        animationSpec = spring(
+                                            dampingRatio = 0.9f,
+                                            stiffness = 350f
+                                        )
+                                    )
+                                    )
+                        }
+                    },
+                    label = "createPanelTransition"
+                ) { expanded ->
+                    if (expanded) {
+                        // Painel Criar.
                         Column(
                             modifier = Modifier
-                                .weight(1f)
                                 .fillMaxWidth()
+                                .clip(
+                                    RoundedCornerShape(
+                                        topStart = 20.dp,
+                                        topEnd = 20.dp
+                                    )
+                                )
+                                .background(Color(0xFF1C1C20))
+                                .border(
+                                    width = 1.dp,
+                                    color = Color.White.copy(alpha = 0.08f),
+                                    shape = RoundedCornerShape(
+                                        topStart = 20.dp,
+                                        topEnd = 20.dp
+                                    )
+                                )
+                                .padding(
+                                    horizontal = 24.dp,
+                                    vertical = 20.dp
+                                ),
+                            verticalArrangement = Arrangement.Center
                         ) {
-                            // Topbar: dimensões e posição originais.
-                            Column(
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .offset(y = 0.dp)
-                                    .background(HomeTopBarBackground)
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 20.dp)
-                                        .padding(
-                                            top = 8.dp,
-                                            bottom = 12.dp
-                                        )
-                                        .height(48.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    HomeHeader()
-
-                                    CategoryFilters(
-                                        categories = HomeCategories,
-                                        selectedCategory = selectedCategory,
-                                        onCategorySelected = { category ->
-                                            selectedCategory = category
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-
-                            // Conteúdo principal da Home.
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(horizontal = 20.dp)
-                            ) {
-                                Spacer(
-                                    modifier = Modifier.height(28.dp)
-                                )
-
-                                RecommendationsSection(
-                                    onQueueClick = onQueueClick,
-                                    onPlayClick = onPlayRecommendations
-                                )
-
-                                if (tracks.isNotEmpty()) {
-                                    Spacer(
-                                        modifier = Modifier.height(20.dp)
-                                    )
-
-                                    RecommendedTracksGrid(
-                                        tracks = tracks,
-                                        onTrackClick = onTrackClick
-                                    )
-                                }
-
-                                if (albums.isNotEmpty()) {
-                                    Spacer(
-                                        modifier = Modifier.height(32.dp)
-                                    )
-
-                                    RecommendedAlbumsSection(
-                                        title = "Álbuns recomendados",
-                                        albums = albums,
-                                        onAlbumClick = onAlbumClick
-                                    )
-                                }
-
-                                Spacer(
-                                    modifier = Modifier.height(24.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Transição única entre MiniPlayer e painel Criar.
-            AnimatedContent(
-                targetState = isCreateExpanded,
-                transitionSpec = {
-                    if (targetState) {
-                        (
-                                slideInVertically(
-                                    animationSpec = spring(
-                                        dampingRatio = 0.85f,
-                                        stiffness = 350f
-                                    ),
-                                    initialOffsetY = { height -> height }
-                                ) + fadeIn(
-                                    animationSpec = spring(
-                                        dampingRatio = 0.9f,
-                                        stiffness = 350f
-                                    )
-                                )
-                                ) togetherWith (
-                                slideOutVertically(
-                                    animationSpec = spring(
-                                        dampingRatio = 0.85f,
-                                        stiffness = 350f
-                                    ),
-                                    targetOffsetY = { height -> -height / 4 }
-                                ) + fadeOut(
-                                    animationSpec = spring(
-                                        dampingRatio = 0.9f,
-                                        stiffness = 350f
-                                    )
-                                )
-                                )
-                    } else {
-                        (
-                                slideInVertically(
-                                    animationSpec = spring(
-                                        dampingRatio = 0.85f,
-                                        stiffness = 350f
-                                    ),
-                                    initialOffsetY = { height -> height }
-                                ) + fadeIn(
-                                    animationSpec = spring(
-                                        dampingRatio = 0.9f,
-                                        stiffness = 350f
-                                    )
-                                )
-                                ) togetherWith (
-                                slideOutVertically(
-                                    animationSpec = spring(
-                                        dampingRatio = 0.85f,
-                                        stiffness = 350f
-                                    ),
-                                    targetOffsetY = { height -> height }
-                                ) + fadeOut(
-                                    animationSpec = spring(
-                                        dampingRatio = 0.9f,
-                                        stiffness = 350f
-                                    )
-                                )
-                                )
-                    }
-                },
-                label = "createPanelTransition"
-            ) { expanded ->
-                if (expanded) {
-                    // Painel Criar.
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(
-                                RoundedCornerShape(
-                                    topStart = 20.dp,
-                                    topEnd = 20.dp
-                                )
-                            )
-                            .background(Color(0xFF1C1C20))
-                            .border(
-                                width = 1.dp,
-                                color = Color.White.copy(alpha = 0.08f),
-                                shape = RoundedCornerShape(
-                                    topStart = 20.dp,
-                                    topEnd = 20.dp
-                                )
-                            )
-                            .padding(
-                                horizontal = 24.dp,
-                                vertical = 20.dp
-                            ),
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(18.dp)
-                        ) {
-                            Text(
-                                text = "♫",
-                                color = Color.White,
-                                fontSize = 38.sp,
-                                fontWeight = FontWeight.Normal
-                            )
-
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    .clickable {
+                                        isCreateExpanded = false
+                                        onNavigationItemSelected("createPlaylist")
+                                    },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(18.dp)
                             ) {
                                 Text(
-                                    text = "Playlist",
+                                    text = "♫",
                                     color = Color.White,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontSize = 38.sp,
+                                    fontWeight = FontWeight.Normal
                                 )
 
-                                Text(
-                                    text = "Crie uma playlist com suas músicas",
-                                    color = Color(0xFFA1A1AA),
-                                    fontSize = 12.sp
-                                )
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "Playlist",
+                                        color = Color.White,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+
+                                    Text(
+                                        text = "Crie uma playlist com suas músicas",
+                                        color = Color(0xFFA1A1AA),
+                                        fontSize = 12.sp
+                                    )
+                                }
                             }
                         }
+                    } else {
+                        MiniPlayer(
+                            title = playerTitle,
+                            artist = playerArtist,
+                            isPlaying = isPlaying,
+                            cover = playerCover,
+                            progress = playerProgress,
+                            onPlayPause = onPlayPause,
+                            onClick = onMiniPlayerClick
+                        )
                     }
-                } else {
-                    MiniPlayer(
-                        title = playerTitle,
-                        artist = playerArtist,
-                        isPlaying = isPlaying,
-                        cover = playerCover,
-                        progress = playerProgress,
-                        onPlayPause = onPlayPause,
-                        onClick = onMiniPlayerClick
-                    )
                 }
-            }
 
-            // Tabbar sempre visível.
-            BottomNavigationBar(
-                items = navigationItems,
-                selectedItemId = selectedNavigationItem,
-                onItemSelected = onNavigationItemSelected,
-                isCreateExpanded = isCreateExpanded,
-                onCreateExpandedChange = { expanded ->
-                    isCreateExpanded = expanded
-                }
-            )
+                // Tabbar sempre visível.
+                BottomNavigationBar(
+                    items = navigationItems,
+                    selectedItemId = selectedNavigationItem,
+                    onItemSelected = onNavigationItemSelected,
+                    isCreateExpanded = isCreateExpanded,
+                    onCreateExpandedChange = { expanded ->
+                        isCreateExpanded = expanded
+                    }
+                )
+            }
         }
     }
 }

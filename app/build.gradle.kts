@@ -54,4 +54,5 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.media3.common)
+    implementation("androidx.compose.material:material-icons-extended")
 }

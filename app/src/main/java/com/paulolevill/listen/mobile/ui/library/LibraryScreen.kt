@@ -1,15 +1,22 @@
-
 package com.paulolevill.listen.mobile.ui.library
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,8 +25,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,23 +44,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.paulolevill.listen.mobile.data.playlist.Playlist
 import com.paulolevill.listen.mobile.ui.home.components.CategoryFilters
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.tween
 
 private val LibraryBackground = Color(0xFF09090B)
 private val LibrarySurface = Color(0xFF141416)
 private val LibrarySurfaceHigh = Color(0xFF1C1C20)
+private val LibraryCoverSurface = Color(0xFF28282B)
 private val LibraryText = Color.White
 private val LibraryMuted = Color(0xFFA1A1AA)
 
@@ -58,6 +71,8 @@ private val LibraryFilters = listOf(
 
 @Composable
 fun LibraryScreen(
+    playlists: List<Playlist> = emptyList(),
+    onPlaylistClick: (Playlist) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedFilter by remember { mutableStateOf<String?>(null) }
@@ -69,12 +84,24 @@ fun LibraryScreen(
         WindowInsets.statusBars.getTop(this).toDp()
     }
 
+    val visiblePlaylists = remember(playlists, selectedFilter, selectedSort) {
+        if (selectedFilter == null || selectedFilter == "Playlists") {
+            when (selectedSort) {
+                "Alfabética" -> playlists.sortedBy { it.name.lowercase() }
+                "Adicionados" -> playlists.sortedBy { it.createdAt }
+                else -> playlists.sortedByDescending { it.createdAt }
+            }
+        } else {
+            emptyList()
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(LibraryBackground)
     ) {
-        // Topbar
+        // Topbar (inalterada)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -151,7 +178,6 @@ fun LibraryScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-
                 AnimatedVisibility(
                     visible = selectedFilter != null,
                     enter = fadeIn(
@@ -183,7 +209,6 @@ fun LibraryScreen(
                     }
                 }
 
-
                 CategoryFilters(
                     categories = LibraryFilters,
                     selectedCategory = selectedFilter.orEmpty(),
@@ -198,7 +223,7 @@ fun LibraryScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             // Ordenação e visualização
             Row(
@@ -216,88 +241,257 @@ fun LibraryScreen(
                                 else -> "Recentes"
                             }
                         }
-                        .padding(vertical = 7.dp),
+                        .padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = "↕",
-                        color = LibraryMuted,
-                        fontSize = 16.sp
+                        color = LibraryText,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
 
-                    Spacer(modifier = Modifier.width(7.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
 
                     Text(
                         text = selectedSort,
                         color = LibraryText,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
 
                 Text(
-                    text = if (isGridView) "☷" else "▦",
+                    text = if (isGridView) "☰" else "▦",
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable {
-                            isGridView = !isGridView
-                        }
+                        .clickable { isGridView = !isGridView }
                         .padding(7.dp),
-                    color = LibraryMuted,
-                    fontSize = 20.sp
+                    color = LibraryText,
+                    fontSize = 19.sp
                 )
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // Estado vazio
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Box(
+            if (visiblePlaylists.isNotEmpty()) {
+                if (isGridView) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
                         modifier = Modifier
-                            .size(68.dp)
-                            .clip(CircleShape)
-                            .background(LibrarySurfaceHigh),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentPadding = PaddingValues(bottom = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
+                        items(
+                            items = visiblePlaylists,
+                            key = { it.id }
+                        ) { playlist ->
+                            PlaylistGridCard(
+                                playlist = playlist,
+                                onClick = { onPlaylistClick(playlist) }
+                            )
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentPadding = PaddingValues(bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(
+                            items = visiblePlaylists,
+                            key = { it.id }
+                        ) { playlist ->
+                            PlaylistRow(
+                                playlist = playlist,
+                                onClick = { onPlaylistClick(playlist) }
+                            )
+                        }
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(68.dp)
+                                .clip(CircleShape)
+                                .background(LibrarySurfaceHigh),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MusicNote,
+                                contentDescription = null,
+                                tint = LibraryMuted,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(18.dp))
+
                         Text(
-                            text = "♫",
+                            text = "Sua biblioteca está vazia",
+                            color = LibraryText,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Spacer(modifier = Modifier.height(7.dp))
+
+                        Text(
+                            text = "Suas playlists, artistas e álbuns\naparecerão aqui.",
                             color = LibraryMuted,
-                            fontSize = 30.sp
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            textAlign = TextAlign.Center
                         )
                     }
-
-                    Spacer(modifier = Modifier.height(18.dp))
-
-                    Text(
-                        text = "Sua biblioteca está vazia",
-                        color = LibraryText,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Spacer(modifier = Modifier.height(7.dp))
-
-                    Text(
-                        text = "Suas playlists, artistas e álbuns\naparecerão aqui.",
-                        color = LibraryMuted,
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
-                        textAlign = TextAlign.Center
-                    )
                 }
             }
-
-            Spacer(modifier = Modifier.height(12.dp))
         }
+    }
+}
+
+@Composable
+private fun PlaylistRow(
+    playlist: Playlist,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        PlaylistCoverBox(
+            coverId = playlist.coverId,
+            modifier = Modifier.size(64.dp),
+            iconSize = 26
+        )
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = playlist.name,
+                color = LibraryText,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Text(
+                text = "Playlist · Paulo Levi",
+                color = LibraryMuted,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlaylistGridCard(
+    playlist: Playlist,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+    ) {
+        PlaylistCoverBox(
+            coverId = playlist.coverId,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f),
+            iconSize = 42
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text(
+            text = playlist.name,
+            color = LibraryText,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Spacer(modifier = Modifier.height(2.dp))
+
+        Text(
+            text = "Playlist · Paulo Levi",
+            color = LibraryMuted,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun PlaylistCoverBox(
+    coverId: String?,
+    modifier: Modifier = Modifier,
+    iconSize: Int
+) {
+    val brush = remember(coverId) {
+        when (coverId) {
+            "sunset" -> Brush.linearGradient(
+                listOf(Color(0xFFB45309), Color(0xFF7F1D1D))
+            )
+            "ocean" -> Brush.linearGradient(
+                listOf(Color(0xFF0369A1), Color(0xFF172554))
+            )
+            "slate" -> Brush.linearGradient(
+                listOf(Color(0xFF52525B), Color(0xFF18181B))
+            )
+            "violet" -> Brush.linearGradient(
+                listOf(Color(0xFF7E22CE), Color(0xFF3B0764))
+            )
+            "rose" -> Brush.linearGradient(
+                listOf(Color(0xFFBE185D), Color(0xFF500724))
+            )
+            else -> Brush.linearGradient(
+                listOf(LibraryCoverSurface, LibrarySurfaceHigh)
+            )
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(brush),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Default.MusicNote,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.85f),
+            modifier = Modifier.size(iconSize.dp)
+        )
     }
 }
 

@@ -1,9 +1,11 @@
 
 package com.paulolevill.listen.mobile.ui.player
 
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -12,6 +14,8 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.media3.common.Player
 import com.paulolevill.listen.mobile.R
+import com.paulolevill.listen.mobile.data.playlist.Playlist
+import com.paulolevill.listen.mobile.data.playlist.PlaylistRepository
 import com.paulolevill.listen.mobile.playback.PlaybackController
 import com.paulolevill.listen.mobile.ui.home.HomeScreen
 import com.paulolevill.listen.mobile.ui.home.components.BottomNavigationItemUi
@@ -29,11 +33,25 @@ fun PlayerScreen(
     }
 
     val connectionState = remember {
-        mutableStateOf<ConnectionState>(ConnectionState.Disconnected)
+        mutableStateOf(ConnectionState.Disconnected)
     }
 
     val selectedNavigationItem = remember {
         mutableStateOf("home")
+    }
+
+    val selectedPlaylist = remember {
+        mutableStateOf<Playlist?>(null)
+    }
+
+    val playlistRepository = remember(lifecycleOwner) {
+        PlaylistRepository(lifecycleOwner as Context)
+    }
+
+    val playlists = remember(playlistRepository) {
+        mutableStateListOf<Playlist>().apply {
+            addAll(playlistRepository.getPlaylists())
+        }
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -121,30 +139,131 @@ fun PlayerScreen(
     HomeScreen(
         tracks = emptyList<RecommendedTrackUi>(),
         albums = emptyList<RecommendedAlbumUi>(),
+        playlists = playlists,
+
+        onCreatePlaylist = { name ->
+            val playlist = playlistRepository.createPlaylist(name)
+
+            playlists.add(playlist)
+            selectedPlaylist.value = playlist
+            selectedNavigationItem.value = "library"
+        },
+
         playerTitle = currentTitle,
         playerArtist = currentArtist,
         isPlaying = isPlaying,
         playerCover = null,
         playerProgress = playerProgress,
+
         navigationItems = navigationItems,
         selectedNavigationItem = selectedNavigationItem.value,
-        onNavigationItemSelected = {
-            selectedNavigationItem.value = it
+
+        onNavigationItemSelected = { item ->
+            selectedPlaylist.value = null
+            selectedNavigationItem.value = item
         },
+
         onTrackClick = {},
         onAlbumClick = {},
+
         onQueueClick = {
+            selectedPlaylist.value = null
             selectedNavigationItem.value = "queue"
         },
+
         onPlayRecommendations = {
             controller?.play()
         },
+
         onPlayPause = {
             controller?.togglePlayPause()
         },
+
         onMiniPlayerClick = {
             // A tela completa do player será implementada posteriormente.
         },
+
+        selectedPlaylist = selectedPlaylist.value,
+
+        onPlaylistClick = { playlist ->
+            selectedPlaylist.value = playlist
+        },
+
+        onPlaylistBack = {
+            selectedPlaylist.value = null
+        },
+
+        onPlaylistRename = { newName ->
+            selectedPlaylist.value?.let { current ->
+                val updated = playlistRepository.renamePlaylist(
+                    current.id,
+                    newName
+                )
+
+                if (updated != null) {
+                    val index = playlists.indexOfFirst {
+                        it.id == updated.id
+                    }
+
+                    if (index >= 0) {
+                        playlists[index] = updated
+                    }
+
+                    selectedPlaylist.value = updated
+                }
+            }
+        },
+
+        onPlaylistCoverChange = { coverId ->
+            selectedPlaylist.value?.let { current ->
+                val updated = playlistRepository.updateCover(
+                    current.id,
+                    coverId
+                )
+
+                if (updated != null) {
+                    val index = playlists.indexOfFirst {
+                        it.id == updated.id
+                    }
+
+                    if (index >= 0) {
+                        playlists[index] = updated
+                    }
+
+                    selectedPlaylist.value = updated
+                }
+            }
+        },
+
+        onPlaylistVisibilityChange = { isPublic ->
+            selectedPlaylist.value?.let { current ->
+                val updated = playlistRepository.updateVisibility(
+                    current.id,
+                    isPublic
+                )
+
+                if (updated != null) {
+                    val index = playlists.indexOfFirst {
+                        it.id == updated.id
+                    }
+
+                    if (index >= 0) {
+                        playlists[index] = updated
+                    }
+
+                    selectedPlaylist.value = updated
+                }
+            }
+        },
+
+        onPlaylistShare = {
+            // Compartilhamento será implementado posteriormente.
+        },
+
+        onPlaylistAddTracks = {
+            // Adição de músicas será integrada ao catálogo posteriormente.
+        },
+
         modifier = modifier
     )
 }
@@ -159,7 +278,7 @@ private fun connectToService(
     connectionState.value = ConnectionState.Connecting
 
     PlaybackController.connect(
-        context = lifecycleOwner as android.content.Context,
+        context = lifecycleOwner as Context,
         lifecycleOwner = lifecycleOwner,
         onConnected = { controller ->
             controllerState.value = controller

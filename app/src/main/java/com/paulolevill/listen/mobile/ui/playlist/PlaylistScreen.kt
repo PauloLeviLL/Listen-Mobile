@@ -1,0 +1,671 @@
+
+package com.paulolevill.listen.mobile.ui.playlist
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.paulolevill.listen.mobile.data.playlist.Playlist
+
+private val PlaylistBackground = Color(0xFF141414)
+private val PlaylistTopBarSurface = Color(0xFF141416)
+private val PlaylistHeaderTint = Color(0xFF2B2B2B)
+private val PlaylistSurface = Color(0xFF222222)
+private val PlaylistPillSurface = Color(0xFF2C2C2E)
+private val PlaylistBorder = Color(0xFF3A3A3D)
+private val PlaylistSecondaryText = Color(0xFFB3B3B3)
+
+private data class PlaylistCoverOption(
+    val id: String,
+    val name: String,
+    val colors: List<Color>
+)
+
+private val playlistCoverOptions = listOf(
+    PlaylistCoverOption(
+        id = "default",
+        name = "Padrão",
+        colors = listOf(Color(0xFF3A3A3A), Color(0xFF1D1D1D))
+    ),
+    PlaylistCoverOption(
+        id = "sunset",
+        name = "Pôr do sol",
+        colors = listOf(Color(0xFFB45309), Color(0xFF7F1D1D))
+    ),
+    PlaylistCoverOption(
+        id = "ocean",
+        name = "Oceano",
+        colors = listOf(Color(0xFF0369A1), Color(0xFF172554))
+    ),
+    PlaylistCoverOption(
+        id = "slate",
+        name = "Grafite",
+        colors = listOf(Color(0xFF52525B), Color(0xFF18181B))
+    ),
+    PlaylistCoverOption(
+        id = "violet",
+        name = "Violeta",
+        colors = listOf(Color(0xFF7E22CE), Color(0xFF3B0764))
+    ),
+    PlaylistCoverOption(
+        id = "rose",
+        name = "Rosa",
+        colors = listOf(Color(0xFFBE185D), Color(0xFF500724))
+    )
+)
+
+@Composable
+fun PlaylistScreen(
+    playlist: Playlist,
+    onBack: () -> Unit,
+    onRename: (String) -> Unit,
+    onCoverChange: (String?) -> Unit,
+    onShare: () -> Unit,
+    onAddTracks: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var showMenu by remember { mutableStateOf(false) }
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var showCoverDialog by remember { mutableStateOf(false) }
+
+    var editedName by remember(playlist.id, playlist.name) {
+        mutableStateOf(playlist.name)
+    }
+
+    val scrollState = rememberScrollState()
+
+    val selectedCover = playlistCoverOptions.firstOrNull {
+        it.id == playlist.coverId
+    } ?: playlistCoverOptions.first()
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(PlaylistBackground)
+    ) {
+        // TopBar alinhada às demais telas.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(PlaylistTopBarSurface)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(
+                        top = 8.dp,
+                        bottom = 12.dp
+                    )
+                    .height(48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onBack),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ArrowBack,
+                        contentDescription = "Voltar",
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Text(
+                    text = if (scrollState.value > 110) playlist.name else "",
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+
+                Box {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .clickable { showMenu = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "Mais opções",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false },
+                        modifier = Modifier.background(PlaylistSurface)
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    "Renomear playlist",
+                                    color = Color.White
+                                )
+                            },
+                            onClick = {
+                                showMenu = false
+                                editedName = playlist.name
+                                showRenameDialog = true
+                            }
+                        )
+
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    "Alterar capa",
+                                    color = Color.White
+                                )
+                            },
+                            onClick = {
+                                showMenu = false
+                                showCoverDialog = true
+                            }
+                        )
+
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    "Compartilhar",
+                                    color = Color.White
+                                )
+                            },
+                            onClick = {
+                                showMenu = false
+                                onShare()
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Conteúdo rolável da playlist.
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                PlaylistHeaderTint,
+                                Color(0xFF1B1B1B),
+                                PlaylistBackground
+                            )
+                        )
+                    )
+                    .padding(
+                        top = 18.dp,
+                        start = 18.dp,
+                        end = 18.dp,
+                        bottom = 12.dp
+                    )
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(134.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(
+                                    Brush.linearGradient(selectedCover.colors)
+                                )
+                                .clickable {
+                                    showCoverDialog = true
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Alterar capa",
+                                tint = Color.White.copy(alpha = 0.88f),
+                                modifier = Modifier.size(38.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(16.dp))
+
+                        Column(
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = playlist.name,
+                                    color = Color.White,
+                                    fontSize = 24.sp,
+                                    lineHeight = 28.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = PlaylistPillSurface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        PlaylistBorder
+                                    )
+                                ) {
+                                    Text(
+                                        text = "Alterar",
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier
+                                            .clickable {
+                                                editedName = playlist.name
+                                                showRenameDialog = true
+                                            }
+                                            .padding(
+                                                horizontal = 14.dp,
+                                                vertical = 7.dp
+                                            )
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF3A3A3D)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Add,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.width(6.dp))
+
+                                Box(
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF2B2B2E)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "P",
+                                        color = Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                Text(
+                                    text = "Paulo Levi",
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    IconButton(
+                        onClick = onShare,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Share,
+                            contentDescription = "Compartilhar playlist",
+                            tint = PlaylistSecondaryText,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+            ) {
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Button(
+                        onClick = onAddTracks,
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(
+                            horizontal = 24.dp,
+                            vertical = 12.dp
+                        ),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.White,
+                            contentColor = Color(0xFF121212)
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Text(
+                            text = "Adicionar a esta playlist",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(28.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Músicas recomendadas",
+                        color = Color.White,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    Text(
+                        text = "0 na playlist",
+                        color = PlaylistSecondaryText,
+                        fontSize = 12.sp
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(PlaylistSurface)
+                        .padding(
+                            horizontal = 18.dp,
+                            vertical = 24.dp
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF2D2D30)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MusicNote,
+                            contentDescription = null,
+                            tint = PlaylistSecondaryText,
+                            modifier = Modifier.size(23.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Text(
+                        text = "Sua playlist está começando",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Text(
+                        text = "Adicione músicas para montar sua seleção.",
+                        color = PlaylistSecondaryText,
+                        fontSize = 12.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    TextButton(onClick = onAddTracks) {
+                        Text(
+                            text = "Encontrar músicas",
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(40.dp))
+            }
+        }
+    }
+
+    if (showRenameDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showRenameDialog = false
+            },
+            containerColor = PlaylistSurface,
+            title = {
+                Text(
+                    text = "Renomear playlist",
+                    color = Color.White
+                )
+            },
+            text = {
+                OutlinedTextField(
+                    value = editedName,
+                    onValueChange = { editedName = it },
+                    singleLine = true,
+                    label = {
+                        Text("Nome da playlist")
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val newName = editedName.trim()
+
+                        if (newName.isNotEmpty()) {
+                            onRename(newName)
+                            showRenameDialog = false
+                        }
+                    }
+                ) {
+                    Text(
+                        "Salvar",
+                        color = Color.White
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showRenameDialog = false
+                    }
+                ) {
+                    Text(
+                        "Cancelar",
+                        color = PlaylistSecondaryText
+                    )
+                }
+            }
+        )
+    }
+
+    if (showCoverDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showCoverDialog = false
+            },
+            containerColor = PlaylistSurface,
+            title = {
+                Text(
+                    text = "Escolher capa",
+                    color = Color.White
+                )
+            },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    playlistCoverOptions.chunked(3).forEach { rowOptions ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            rowOptions.forEach { option ->
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable {
+                                            onCoverChange(
+                                                if (option.id == "default") {
+                                                    null
+                                                } else {
+                                                    option.id
+                                                }
+                                            )
+
+                                            showCoverDialog = false
+                                        },
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(76.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(
+                                                Brush.linearGradient(option.colors)
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.MusicNote,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(25.dp)
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.height(5.dp))
+
+                                    Text(
+                                        text = option.name,
+                                        color = PlaylistSecondaryText,
+                                        fontSize = 10.sp
+                                    )
+                                }
+                            }
+
+                            repeat(3 - rowOptions.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showCoverDialog = false
+                    }
+                ) {
+                    Text(
+                        "Fechar",
+                        color = Color.White
+                    )
+                }
+            }
+        )
+    }
+}
