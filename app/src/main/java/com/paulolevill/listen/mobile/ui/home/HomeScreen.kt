@@ -62,6 +62,7 @@ import com.paulolevill.listen.mobile.ui.library.LibraryScreen
 import com.paulolevill.listen.mobile.ui.playlist.AddTracksScreen
 import com.paulolevill.listen.mobile.ui.playlist.CreatePlaylistScreen
 import com.paulolevill.listen.mobile.ui.playlist.PlaylistScreen
+import com.paulolevill.listen.mobile.ui.profile.ProfileScreen
 import com.paulolevill.listen.mobile.ui.search.SearchScreen
 import com.paulolevill.listen.mobile.ui.settings.SettingsScreen
 
@@ -109,6 +110,14 @@ fun HomeScreen(
     onSearchClick: () -> Unit = {},
     onNotificationsClick: () -> Unit = {},
     onHistoryClick: () -> Unit = {},
+    isSettingsOpen: Boolean = false,
+    onSettingsOpen: () -> Unit = {},
+    onSettingsClose: () -> Unit = {},
+    onProfileEditClick: () -> Unit = {},
+    onProfileSettingsClick: () -> Unit = {},
+    onProfileOpen: () -> Unit = {},
+    onProfileBack: () -> Unit = {},
+    onProfileViewAllPlaylists: () -> Unit = {},
     defaultVolume: Float = 1f,
     reduceMotion: Boolean = false,
     onDefaultVolumeChange: (Float) -> Unit = {},
@@ -127,10 +136,6 @@ fun HomeScreen(
     }
 
     var isProfileDrawerOpen by remember {
-        mutableStateOf(false)
-    }
-
-    var isSettingsOpen by remember {
         mutableStateOf(false)
     }
 
@@ -185,7 +190,7 @@ fun HomeScreen(
                             onDefaultVolumeChange = onDefaultVolumeChange,
                             onReduceMotionChange = onReduceMotionChange,
                             onBack = {
-                                isSettingsOpen = false
+                                onSettingsClose()
                             },
                             modifier = Modifier.weight(1f)
                         )
@@ -235,6 +240,18 @@ fun HomeScreen(
                                     LibraryScreen(
                                         playlists = playlists,
                                         onPlaylistClick = onPlaylistClick,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+
+                                "profile" -> {
+                                    ProfileScreen(
+                                        playlists = playlists,
+                                        onPlaylistClick = onPlaylistClick,
+                                        onEditClick = onProfileEditClick,
+                                        onSettingsClick = onProfileSettingsClick,
+                                        onBack = onProfileBack,
+                                        onViewAllPlaylists = onProfileViewAllPlaylists,
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -481,7 +498,7 @@ fun HomeScreen(
                             items = navigationItems,
                             selectedItemId = selectedNavigationItem,
                             onItemSelected = { item ->
-                                isSettingsOpen = false
+                                onSettingsClose()
                                 onNavigationItemSelected(item)
                             },
                             isCreateExpanded = isCreateExpanded,
@@ -548,9 +565,13 @@ fun HomeScreen(
                 isProfileDrawerOpen = false
                 onHistoryClick()
             },
+            onProfileClick = {
+                isProfileDrawerOpen = false
+                onProfileOpen()
+            },
             onSettingsClick = {
                 isProfileDrawerOpen = false
-                isSettingsOpen = true
+                onSettingsOpen()
             },
             reduceMotion = reduceMotion
         )

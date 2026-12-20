@@ -19,6 +19,7 @@ import com.paulolevill.listen.mobile.data.playlist.PlaylistRepository
 import com.paulolevill.listen.mobile.playback.PlaybackController
 import com.paulolevill.listen.mobile.ui.home.HomeScreen
 import com.paulolevill.listen.mobile.ui.home.components.BottomNavigationItemUi
+import com.paulolevill.listen.mobile.ui.profile.ProfileScreen
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedAlbumUi
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedTrackUi
 import kotlinx.coroutines.delay
@@ -49,6 +50,10 @@ fun PlayerScreen(
     }
 
     val isAddingTracks = remember {
+        mutableStateOf(false)
+    }
+
+    val isSettingsOpen = remember {
         mutableStateOf(false)
     }
 
@@ -177,6 +182,18 @@ fun PlayerScreen(
             selectedNavigationItem.value = item
         },
 
+        isSettingsOpen = isSettingsOpen.value,
+        onSettingsOpen = {
+            isSettingsOpen.value = true
+        },
+        onSettingsClose = {
+            isSettingsOpen.value = false
+        },
+
+        onProfileOpen = {
+            selectedNavigationItem.value = "profile"
+        },
+
         onTrackClick = {},
         onAlbumClick = {},
 
@@ -285,6 +302,17 @@ fun PlayerScreen(
 
         onAddTracksBack = {
             isAddingTracks.value = false
+        },
+
+        onProfileEditClick = {},
+        onProfileSettingsClick = {
+            isSettingsOpen.value = true
+        },
+        onProfileBack = {
+            selectedNavigationItem.value = "home"
+        },
+        onProfileViewAllPlaylists = {
+            selectedNavigationItem.value = "library"
         },
 
         defaultVolume = defaultVolume,
