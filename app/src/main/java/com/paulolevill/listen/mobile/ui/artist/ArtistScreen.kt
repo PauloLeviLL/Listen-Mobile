@@ -59,6 +59,7 @@ import kotlinx.coroutines.launch
 fun ArtistScreen(
     artist: ArtistCardDto,
     onBack: () -> Unit,
+    onCatalogAlbumClick: (RecommendedAlbumResponse) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val repository = remember { CatalogArtistRepository() }
@@ -118,7 +119,8 @@ fun ArtistScreen(
                     PopularTracksSection(tracks = current.profile.topTracks)
                     DiscographySection(
                         state = current.discography,
-                        onRetry = { retryDiscography() }
+                        onRetry = { retryDiscography() },
+                        onAlbumClick = onCatalogAlbumClick
                     )
                     if (current.profile.singles.isNotEmpty()) {
                         SinglesSection(tracks = current.profile.singles)
@@ -350,7 +352,8 @@ private fun ArtistTrackRow(index: Int, track: YouTubeCatalogTrack) {
 @Composable
 private fun DiscographySection(
     state: DiscographyUiState,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onAlbumClick: (RecommendedAlbumResponse) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -401,7 +404,7 @@ private fun DiscographySection(
                     ArtistEmptyMessage(text = "Nenhum álbum encontrado.")
                 } else {
                     state.albums.forEach { album ->
-                        ArtistAlbumRow(album = album)
+                        ArtistAlbumRow(album = album) { onAlbumClick(album) }
                         Spacer(modifier = Modifier.height(8.dp))
                     }
                 }
@@ -413,9 +416,14 @@ private fun DiscographySection(
 }
 
 @Composable
-private fun ArtistAlbumRow(album: RecommendedAlbumResponse) {
+private fun ArtistAlbumRow(
+    album: RecommendedAlbumResponse,
+    onClick: () -> Unit
+) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(

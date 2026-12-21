@@ -69,6 +69,7 @@ fun SearchScreen(
     onSearchSubmitted: (String) -> Unit,
     onRemoveRecentSearch: (String) -> Unit,
     onArtistClick: (ArtistCardDto) -> Unit = {},
+    onCatalogAlbumClick: (RecommendedAlbumResponse) -> Unit = {},
     query: String = "",
     onQueryChange: (String) -> Unit = {},
     lastSearchedQuery: String = "",
@@ -306,7 +307,8 @@ fun SearchScreen(
                         query = normalizedQuery,
                         state = searchState,
                         onRetry = { retrySearch() },
-                        onArtistClick = onArtistClick
+                        onArtistClick = onArtistClick,
+                        onCatalogAlbumClick = onCatalogAlbumClick
                     )
                 }
             }
@@ -321,7 +323,8 @@ private fun SearchResultsSection(
     query: String,
     state: CatalogSearchUiState,
     onRetry: () -> Unit,
-    onArtistClick: (ArtistCardDto) -> Unit
+    onArtistClick: (ArtistCardDto) -> Unit,
+    onCatalogAlbumClick: (RecommendedAlbumResponse) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
@@ -397,7 +400,9 @@ private fun SearchResultsSection(
                     if (data.albums.isNotEmpty()) {
                         ResultSectionTitle("Álbuns")
                         Spacer(modifier = Modifier.height(10.dp))
-                        data.albums.forEach { album -> AlbumResultRow(album) }
+                        data.albums.forEach { album ->
+                            AlbumResultRow(album) { onCatalogAlbumClick(album) }
+                        }
                         Spacer(modifier = Modifier.height(18.dp))
                     }
 
@@ -462,7 +467,10 @@ private fun TrackResultRow(track: YouTubeCatalogTrack) {
 }
 
 @Composable
-private fun AlbumResultRow(album: RecommendedAlbumResponse) {
+private fun AlbumResultRow(
+    album: RecommendedAlbumResponse,
+    onClick: () -> Unit
+) {
     val subtitle = listOf(album.artist, albumTypeLabel(album))
         .filter { it.isNotBlank() }
         .joinToString(" • ")
@@ -470,6 +478,7 @@ private fun AlbumResultRow(album: RecommendedAlbumResponse) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClick = onClick)
             .padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

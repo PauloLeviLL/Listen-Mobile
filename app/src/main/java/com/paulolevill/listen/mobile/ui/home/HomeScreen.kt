@@ -52,6 +52,8 @@ import com.paulolevill.listen.mobile.data.remote.CatalogSearchRepository
 import com.paulolevill.listen.mobile.data.remote.CatalogSearchUiState
 import com.paulolevill.listen.mobile.data.remote.ApiResult
 import com.paulolevill.listen.mobile.data.remote.dto.ArtistCardDto
+import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
+import com.paulolevill.listen.mobile.ui.album.AlbumScreen
 import com.paulolevill.listen.mobile.ui.artist.ArtistScreen
 import com.paulolevill.listen.mobile.ui.home.components.BottomNavigationBar
 import com.paulolevill.listen.mobile.ui.home.components.BottomNavigationItemUi
@@ -127,6 +129,9 @@ fun HomeScreen(
     selectedArtist: ArtistCardDto? = null,
     onArtistClick: (ArtistCardDto) -> Unit = {},
     onArtistBack: () -> Unit = {},
+    selectedAlbum: RecommendedAlbumResponse? = null,
+    onCatalogAlbumClick: (RecommendedAlbumResponse) -> Unit = {},
+    onCatalogAlbumBack: () -> Unit = {},
     defaultVolume: Float = 1f,
     reduceMotion: Boolean = false,
     onDefaultVolumeChange: (Float) -> Unit = {},
@@ -165,8 +170,12 @@ fun HomeScreen(
         isProfileDrawerOpen = false
     }
 
-    BackHandler(enabled = selectedArtist != null) {
+    BackHandler(enabled = selectedArtist != null && selectedAlbum == null) {
         onArtistBack()
+    }
+
+    BackHandler(enabled = selectedAlbum != null) {
+        onCatalogAlbumBack()
     }
 
     val blurRadius by animateDpAsState(
@@ -209,10 +218,17 @@ fun HomeScreen(
                             .fillMaxWidth()
                             .blur(blurRadius)
                     ) {
-                        if (selectedArtist != null) {
+                        if (selectedAlbum != null) {
+                            AlbumScreen(
+                                album = selectedAlbum,
+                                onBack = onCatalogAlbumBack,
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else if (selectedArtist != null) {
                             ArtistScreen(
                                 artist = selectedArtist,
                                 onBack = onArtistBack,
+                                onCatalogAlbumClick = onCatalogAlbumClick,
                                 modifier = Modifier.weight(1f)
                             )
                         } else if (isSettingsOpen) {
@@ -280,6 +296,7 @@ fun HomeScreen(
                                             recentSearches.remove(search)
                                         },
                                         onArtistClick = onArtistClick,
+                                        onCatalogAlbumClick = onCatalogAlbumClick,
                                         query = searchQuery,
                                         onQueryChange = { searchQuery = it },
                                         lastSearchedQuery = lastSearchedQuery,

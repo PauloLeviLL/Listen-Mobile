@@ -1,5 +1,6 @@
 package com.paulolevill.listen.mobile.data.remote
 
+import com.paulolevill.listen.mobile.data.remote.dto.AlbumTracklistResponse
 import com.paulolevill.listen.mobile.data.remote.dto.ArtistProfileResponse
 import com.paulolevill.listen.mobile.data.remote.dto.CatalogSearchOverviewResponse
 import com.paulolevill.listen.mobile.data.remote.dto.HealthResponse
@@ -27,4 +28,12 @@ interface ListenApi {
     suspend fun getArtistAlbums(
         @Path("name") name: String
     ): List<RecommendedAlbumResponse>
+
+    @GET("api/catalog/albums/{provider}/{albumId}/tracks")
+    suspend fun getAlbumTracks(
+        @Path("provider") provider: String,
+        @Path("albumId") albumId: String,
+        @Query("artist") artist: String,
+        @Query("album") album: String
+    ): AlbumTracklistResponse
 }
