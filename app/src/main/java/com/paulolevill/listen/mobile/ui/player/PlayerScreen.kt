@@ -17,6 +17,7 @@ import com.paulolevill.listen.mobile.R
 import com.paulolevill.listen.mobile.data.playlist.Playlist
 import com.paulolevill.listen.mobile.data.playlist.PlaylistRepository
 import com.paulolevill.listen.mobile.playback.PlaybackController
+import com.paulolevill.listen.mobile.ui.artist.ArtistSelectionState
 import com.paulolevill.listen.mobile.ui.home.HomeScreen
 import com.paulolevill.listen.mobile.ui.home.components.BottomNavigationItemUi
 import com.paulolevill.listen.mobile.ui.profile.ProfileScreen
@@ -55,6 +56,10 @@ fun PlayerScreen(
 
     val isSettingsOpen = remember {
         mutableStateOf(false)
+    }
+
+    val artistSelection = remember {
+        ArtistSelectionState()
     }
 
     val playlistRepository = remember(lifecycleOwner) {
@@ -179,6 +184,7 @@ fun PlayerScreen(
         onNavigationItemSelected = { item ->
             isAddingTracks.value = false
             selectedPlaylist.value = null
+            artistSelection.close()
             selectedNavigationItem.value = item
         },
 
@@ -314,6 +320,10 @@ fun PlayerScreen(
         onProfileViewAllPlaylists = {
             selectedNavigationItem.value = "library"
         },
+
+        selectedArtist = artistSelection.selectedArtist,
+        onArtistClick = { artist -> artistSelection.open(artist) },
+        onArtistBack = { artistSelection.close() },
 
         defaultVolume = defaultVolume,
         reduceMotion = reduceMotion,

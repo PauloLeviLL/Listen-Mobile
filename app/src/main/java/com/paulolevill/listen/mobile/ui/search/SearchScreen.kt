@@ -31,7 +31,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,9 +68,13 @@ fun SearchScreen(
     onBack: () -> Unit,
     onSearchSubmitted: (String) -> Unit,
     onRemoveRecentSearch: (String) -> Unit,
+    onArtistClick: (ArtistCardDto) -> Unit = {},
+    query: String = "",
+    onQueryChange: (String) -> Unit = {},
+    lastSearchedQuery: String = "",
+    onLastSearchedQueryChange: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var query by remember { mutableStateOf("") }
     var manualFetchNonce by remember { mutableIntStateOf(0) }
     val lastManualFetchNonce = remember { mutableIntStateOf(0) }
 
@@ -87,17 +90,27 @@ fun SearchScreen(
     LaunchedEffect(normalizedQuery, manualFetchNonce) {
         if (normalizedQuery.length < 2) {
             lastManualFetchNonce.intValue = manualFetchNonce
+            onLastSearchedQueryChange("")
             onSearchStateChange(CatalogSearchUiState.Idle)
             return@LaunchedEffect
         }
 
         val isManualTrigger = manualFetchNonce != lastManualFetchNonce.intValue
         lastManualFetchNonce.intValue = manualFetchNonce
+        val hasSettledResultForQuery = normalizedQuery == lastSearchedQuery && (
+            searchState is CatalogSearchUiState.Success ||
+                searchState is CatalogSearchUiState.Empty ||
+                searchState is CatalogSearchUiState.Error
+            )
+        if (!isManualTrigger && hasSettledResultForQuery) {
+            return@LaunchedEffect
+        }
         if (!isManualTrigger) {
             delay(350)
         }
 
         onSearchStateChange(CatalogSearchUiState.Loading)
+        onLastSearchedQueryChange(normalizedQuery)
         onSearchStateChange(onPerformSearch(normalizedQuery))
     }
 
@@ -105,7 +118,7 @@ fun SearchScreen(
         val search = value.trim()
         if (search.isBlank()) return
 
-        query = search
+        onQueryChange(search)
         onSearchSubmitted(search)
         focusManager.clearFocus()
         if (search.length >= 2) {
@@ -177,9 +190,7 @@ fun SearchScreen(
 
                     BasicTextField(
                         value = query,
-                        onValueChange = {
-                            query = it
-                        },
+                        onValueChange = onQueryChange,
                         modifier = Modifier.weight(1f),
                         singleLine = true,
                         textStyle = TextStyle(
@@ -213,7 +224,7 @@ fun SearchScreen(
                                 .size(30.dp)
                                 .clip(CircleShape)
                                 .clickable {
-                                    query = ""
+                                    onQueryChange("")
                                     focusManager.clearFocus()
                                 },
                             contentAlignment = Alignment.Center
@@ -294,7 +305,8 @@ fun SearchScreen(
                     SearchResultsSection(
                         query = normalizedQuery,
                         state = searchState,
-                        onRetry = { retrySearch() }
+                        onRetry = { retrySearch() },
+                        onArtistClick = onArtistClick
                     )
                 }
             }
@@ -308,7 +320,8 @@ fun SearchScreen(
 private fun SearchResultsSection(
     query: String,
     state: CatalogSearchUiState,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onArtistClick: (ArtistCardDto) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
@@ -391,7 +404,9 @@ private fun SearchResultsSection(
                     if (data.artists.isNotEmpty()) {
                         ResultSectionTitle("Artistas")
                         Spacer(modifier = Modifier.height(10.dp))
-                        data.artists.forEach { artist -> ArtistResultRow(artist) }
+                        data.artists.forEach { artist ->
+                            ArtistResultRow(artist) { onArtistClick(artist) }
+                        }
                     }
                 }
             }
@@ -488,10 +503,14 @@ private fun AlbumResultRow(album: RecommendedAlbumResponse) {
 }
 
 @Composable
-private fun ArtistResultRow(artist: ArtistCardDto) {
+private fun ArtistResultRow(
+    artist: ArtistCardDto,
+    onClick: () -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClick = onClick)
             .padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

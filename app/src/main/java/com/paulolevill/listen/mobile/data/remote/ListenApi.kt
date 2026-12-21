@@ -1,8 +1,11 @@
-﻿package com.paulolevill.listen.mobile.data.remote
+package com.paulolevill.listen.mobile.data.remote
 
+import com.paulolevill.listen.mobile.data.remote.dto.ArtistProfileResponse
 import com.paulolevill.listen.mobile.data.remote.dto.CatalogSearchOverviewResponse
 import com.paulolevill.listen.mobile.data.remote.dto.HealthResponse
+import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
 import retrofit2.http.GET
+import retrofit2.http.Path
 import retrofit2.http.Query
 
 interface ListenApi {
@@ -14,4 +17,14 @@ interface ListenApi {
     suspend fun searchOverview(
         @Query("q") query: String
     ): CatalogSearchOverviewResponse
+
+    @GET("api/catalog/artist/{name}")
+    suspend fun getArtistProfile(
+        @Path("name") name: String
+    ): ArtistProfileResponse
+
+    @GET("api/catalog/artist/{name}/albums")
+    suspend fun getArtistAlbums(
+        @Path("name") name: String
+    ): List<RecommendedAlbumResponse>
 }

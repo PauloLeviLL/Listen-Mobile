@@ -51,6 +51,8 @@ import com.paulolevill.listen.mobile.data.playlist.Playlist
 import com.paulolevill.listen.mobile.data.remote.CatalogSearchRepository
 import com.paulolevill.listen.mobile.data.remote.CatalogSearchUiState
 import com.paulolevill.listen.mobile.data.remote.ApiResult
+import com.paulolevill.listen.mobile.data.remote.dto.ArtistCardDto
+import com.paulolevill.listen.mobile.ui.artist.ArtistScreen
 import com.paulolevill.listen.mobile.ui.home.components.BottomNavigationBar
 import com.paulolevill.listen.mobile.ui.home.components.BottomNavigationItemUi
 import com.paulolevill.listen.mobile.ui.home.components.CategoryFilters
@@ -122,6 +124,9 @@ fun HomeScreen(
     onProfileOpen: () -> Unit = {},
     onProfileBack: () -> Unit = {},
     onProfileViewAllPlaylists: () -> Unit = {},
+    selectedArtist: ArtistCardDto? = null,
+    onArtistClick: (ArtistCardDto) -> Unit = {},
+    onArtistBack: () -> Unit = {},
     defaultVolume: Float = 1f,
     reduceMotion: Boolean = false,
     onDefaultVolumeChange: (Float) -> Unit = {},
@@ -136,11 +141,15 @@ fun HomeScreen(
     }
 
     val catalogSearchRepository = remember { CatalogSearchRepository() }
+    var searchQuery by remember { mutableStateOf("") }
     var searchState by remember { mutableStateOf<CatalogSearchUiState>(CatalogSearchUiState.Idle) }
+    var lastSearchedQuery by remember { mutableStateOf("") }
 
     LaunchedEffect(selectedNavigationItem) {
         if (selectedNavigationItem != "search") {
+            searchQuery = ""
             searchState = CatalogSearchUiState.Idle
+            lastSearchedQuery = ""
         }
     }
 
@@ -154,6 +163,10 @@ fun HomeScreen(
 
     BackHandler(enabled = isProfileDrawerOpen) {
         isProfileDrawerOpen = false
+    }
+
+    BackHandler(enabled = selectedArtist != null) {
+        onArtistBack()
     }
 
     val blurRadius by animateDpAsState(
@@ -196,18 +209,24 @@ fun HomeScreen(
                             .fillMaxWidth()
                             .blur(blurRadius)
                     ) {
-                        if (isSettingsOpen) {
-                        SettingsScreen(
-                            defaultVolume = defaultVolume,
-                            reduceMotion = reduceMotion,
-                            onDefaultVolumeChange = onDefaultVolumeChange,
-                            onReduceMotionChange = onReduceMotionChange,
-                            onBack = {
-                                onSettingsClose()
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    } else if (isAddingTracks && selectedPlaylist != null) {
+                        if (selectedArtist != null) {
+                            ArtistScreen(
+                                artist = selectedArtist,
+                                onBack = onArtistBack,
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else if (isSettingsOpen) {
+                            SettingsScreen(
+                                defaultVolume = defaultVolume,
+                                reduceMotion = reduceMotion,
+                                onDefaultVolumeChange = onDefaultVolumeChange,
+                                onReduceMotionChange = onReduceMotionChange,
+                                onBack = {
+                                    onSettingsClose()
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else if (isAddingTracks && selectedPlaylist != null) {
                             AddTracksScreen(
                                 playlistName = selectedPlaylist.name,
                                 onBack = onAddTracksBack,
@@ -260,6 +279,11 @@ fun HomeScreen(
                                         onRemoveRecentSearch = { search ->
                                             recentSearches.remove(search)
                                         },
+                                        onArtistClick = onArtistClick,
+                                        query = searchQuery,
+                                        onQueryChange = { searchQuery = it },
+                                        lastSearchedQuery = lastSearchedQuery,
+                                        onLastSearchedQueryChange = { lastSearchedQuery = it },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
