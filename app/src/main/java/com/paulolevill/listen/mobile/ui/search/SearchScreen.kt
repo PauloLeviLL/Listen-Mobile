@@ -1,4 +1,3 @@
-
 package com.paulolevill.listen.mobile.ui.search
 
 import androidx.compose.foundation.Canvas
@@ -18,6 +17,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,16 +25,18 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
@@ -45,6 +47,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.paulolevill.listen.mobile.data.remote.CatalogSearchUiState
+import com.paulolevill.listen.mobile.data.remote.dto.ArtistCardDto
+import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
+import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
+import kotlinx.coroutines.delay
 
 private val SearchBackground = Color(0xFF09090B)
 private val SearchSurface = Color(0xFF141416)
@@ -56,13 +63,17 @@ private val SearchMuted = Color(0xFFA1A1AA)
 @Composable
 fun SearchScreen(
     recentSearches: List<String>,
+    searchState: CatalogSearchUiState,
+    onPerformSearch: suspend (String) -> CatalogSearchUiState,
+    onSearchStateChange: (CatalogSearchUiState) -> Unit,
     onBack: () -> Unit,
     onSearchSubmitted: (String) -> Unit,
     onRemoveRecentSearch: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var query by remember { mutableStateOf("") }
-    var submittedQuery by remember { mutableStateOf<String?>(null) }
+    var manualFetchNonce by remember { mutableIntStateOf(0) }
+    val lastManualFetchNonce = remember { mutableIntStateOf(0) }
 
     val focusManager = LocalFocusManager.current
     val density = LocalDensity.current
@@ -73,14 +84,38 @@ fun SearchScreen(
 
     val normalizedQuery = query.trim()
 
+    LaunchedEffect(normalizedQuery, manualFetchNonce) {
+        if (normalizedQuery.length < 2) {
+            lastManualFetchNonce.intValue = manualFetchNonce
+            onSearchStateChange(CatalogSearchUiState.Idle)
+            return@LaunchedEffect
+        }
+
+        val isManualTrigger = manualFetchNonce != lastManualFetchNonce.intValue
+        lastManualFetchNonce.intValue = manualFetchNonce
+        if (!isManualTrigger) {
+            delay(350)
+        }
+
+        onSearchStateChange(CatalogSearchUiState.Loading)
+        onSearchStateChange(onPerformSearch(normalizedQuery))
+    }
+
     fun submitSearch(value: String = normalizedQuery) {
         val search = value.trim()
         if (search.isBlank()) return
 
         query = search
-        submittedQuery = search
         onSearchSubmitted(search)
         focusManager.clearFocus()
+        if (search.length >= 2) {
+            manualFetchNonce++
+        }
+    }
+
+    fun retrySearch() {
+        if (normalizedQuery.length < 2) return
+        manualFetchNonce++
     }
 
     Column(
@@ -144,7 +179,6 @@ fun SearchScreen(
                         value = query,
                         onValueChange = {
                             query = it
-                            submittedQuery = null
                         },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
@@ -180,7 +214,6 @@ fun SearchScreen(
                                 .clip(CircleShape)
                                 .clickable {
                                     query = ""
-                                    submittedQuery = null
                                     focusManager.clearFocus()
                                 },
                             contentAlignment = Alignment.Center
@@ -210,14 +243,13 @@ fun SearchScreen(
                     RecentSearchesSection(
                         searches = recentSearches,
                         onSearchClick = { search ->
-                            query = search
                             submitSearch(search)
                         },
                         onRemoveClick = onRemoveRecentSearch
                     )
                 }
 
-                submittedQuery == null -> {
+                normalizedQuery.length < 2 -> {
                     Text(
                         text = "Buscar",
                         color = SearchMuted,
@@ -259,12 +291,324 @@ fun SearchScreen(
                 }
 
                 else -> {
-                    SearchResultsPlaceholder(query = submittedQuery!!)
+                    SearchResultsSection(
+                        query = normalizedQuery,
+                        state = searchState,
+                        onRetry = { retrySearch() }
+                    )
                 }
             }
 
             Spacer(modifier = Modifier.height(24.dp))
         }
+    }
+}
+
+@Composable
+private fun SearchResultsSection(
+    query: String,
+    state: CatalogSearchUiState,
+    onRetry: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "Resultados",
+            color = SearchText,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        when (state) {
+            CatalogSearchUiState.Idle,
+            CatalogSearchUiState.Loading -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 28.dp, bottom = 30.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(28.dp),
+                            color = SearchText,
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Text(
+                            text = "Buscando \"$query\"...",
+                            color = SearchMuted,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+
+            is CatalogSearchUiState.Error -> {
+                SearchMessageCard(
+                    title = "Não foi possível buscar agora",
+                    body = state.message,
+                    actionLabel = "Tentar novamente",
+                    onAction = onRetry
+                )
+            }
+
+            CatalogSearchUiState.Empty -> {
+                SearchMessageCard(
+                    title = "Nenhum resultado encontrado",
+                    body = "Tente buscar por outro nome de música, artista ou álbum.",
+                    actionLabel = null,
+                    onAction = null
+                )
+            }
+
+            is CatalogSearchUiState.Success -> {
+                val data = state.data
+                val hasAny = data.tracks.isNotEmpty() || data.albums.isNotEmpty() || data.artists.isNotEmpty()
+                if (!hasAny) {
+                    SearchMessageCard(
+                        title = "Nenhum resultado encontrado",
+                        body = "Tente buscar por outro nome de música, artista ou álbum.",
+                        actionLabel = null,
+                        onAction = null
+                    )
+                } else {
+                    if (data.tracks.isNotEmpty()) {
+                        ResultSectionTitle("Músicas")
+                        Spacer(modifier = Modifier.height(10.dp))
+                        data.tracks.forEach { track -> TrackResultRow(track) }
+                        Spacer(modifier = Modifier.height(18.dp))
+                    }
+
+                    if (data.albums.isNotEmpty()) {
+                        ResultSectionTitle("Álbuns")
+                        Spacer(modifier = Modifier.height(10.dp))
+                        data.albums.forEach { album -> AlbumResultRow(album) }
+                        Spacer(modifier = Modifier.height(18.dp))
+                    }
+
+                    if (data.artists.isNotEmpty()) {
+                        ResultSectionTitle("Artistas")
+                        Spacer(modifier = Modifier.height(10.dp))
+                        data.artists.forEach { artist -> ArtistResultRow(artist) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResultSectionTitle(title: String) {
+    Text(
+        text = title,
+        color = SearchMuted,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium
+    )
+}
+
+@Composable
+private fun TrackResultRow(track: YouTubeCatalogTrack) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ResultArtwork(
+            label = track.title,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(8.dp))
+        )
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = track.title.ifBlank { "Música sem título" },
+                color = SearchText,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = track.artist.ifBlank { "Artista desconhecido" },
+                color = SearchMuted,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun AlbumResultRow(album: RecommendedAlbumResponse) {
+    val subtitle = listOf(album.artist, albumTypeLabel(album))
+        .filter { it.isNotBlank() }
+        .joinToString(" • ")
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ResultArtwork(
+            label = album.title,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(8.dp))
+        )
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = album.title.ifBlank { "Álbum sem título" },
+                color = SearchText,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = subtitle.ifBlank { "Álbum" },
+                color = SearchMuted,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun ArtistResultRow(artist: ArtistCardDto) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ResultArtwork(
+            label = artist.name,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+        )
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = artist.name.ifBlank { "Artista" },
+                color = SearchText,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = artist.subtitle.ifBlank { "Artista" },
+                color = SearchMuted,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun ResultArtwork(
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier.background(SearchSurfaceHigh),
+        contentAlignment = Alignment.Center
+    ) {
+        val initial = label.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "•"
+        Text(
+            text = initial,
+            color = SearchMuted,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+private fun SearchMessageCard(
+    title: String,
+    body: String,
+    actionLabel: String?,
+    onAction: (() -> Unit)?
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(SearchSurface)
+            .padding(horizontal = 20.dp, vertical = 24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            SearchIcon(
+                type = SearchIconType.Search,
+                color = SearchMuted,
+                modifier = Modifier.size(28.dp)
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Text(
+                text = title,
+                color = SearchText,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            Spacer(modifier = Modifier.height(7.dp))
+
+            Text(
+                text = body,
+                color = SearchMuted,
+                fontSize = 12.sp,
+                lineHeight = 18.sp
+            )
+
+            if (actionLabel != null && onAction != null) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(SearchSurfaceHigh)
+                        .clickable(onClick = onAction)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        text = actionLabel,
+                        color = SearchText,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun albumTypeLabel(album: RecommendedAlbumResponse): String {
+    return when {
+        album.trackCount > 0 -> "Álbum"
+        !album.sourceProvider.isNullOrBlank() -> "Álbum"
+        else -> ""
     }
 }
 
@@ -404,59 +748,6 @@ private fun RecentSearchRow(
                 color = SearchMuted,
                 modifier = Modifier.size(16.dp)
             )
-        }
-    }
-}
-
-@Composable
-private fun SearchResultsPlaceholder(query: String) {
-    Column(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Text(
-            text = "Resultados",
-            color = SearchText,
-            fontSize = 19.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(SearchSurface)
-                .padding(horizontal = 20.dp, vertical = 28.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                SearchIcon(
-                    type = SearchIconType.Search,
-                    color = SearchMuted,
-                    modifier = Modifier.size(28.dp)
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Text(
-                    text = "Busca por \"$query\"",
-                    color = SearchText,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-
-                Spacer(modifier = Modifier.height(7.dp))
-
-                Text(
-                    text = "O catálogo será conectado nesta etapa do projeto. Seus resultados aparecerão aqui quando a API estiver disponível.",
-                    color = SearchMuted,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp
-                )
-            }
         }
     }
 }

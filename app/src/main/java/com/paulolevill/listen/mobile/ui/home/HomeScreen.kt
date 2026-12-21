@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +48,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.paulolevill.listen.mobile.data.playlist.Playlist
+import com.paulolevill.listen.mobile.data.remote.CatalogSearchRepository
+import com.paulolevill.listen.mobile.data.remote.CatalogSearchUiState
+import com.paulolevill.listen.mobile.data.remote.ApiResult
 import com.paulolevill.listen.mobile.ui.home.components.BottomNavigationBar
 import com.paulolevill.listen.mobile.ui.home.components.BottomNavigationItemUi
 import com.paulolevill.listen.mobile.ui.home.components.CategoryFilters
@@ -129,6 +133,15 @@ fun HomeScreen(
 
     val recentSearches = remember {
         mutableStateListOf<String>()
+    }
+
+    val catalogSearchRepository = remember { CatalogSearchRepository() }
+    var searchState by remember { mutableStateOf<CatalogSearchUiState>(CatalogSearchUiState.Idle) }
+
+    LaunchedEffect(selectedNavigationItem) {
+        if (selectedNavigationItem != "search") {
+            searchState = CatalogSearchUiState.Idle
+        }
     }
 
     var isCreateExpanded by remember {
@@ -216,6 +229,21 @@ fun HomeScreen(
                                 "search" -> {
                                     SearchScreen(
                                         recentSearches = recentSearches,
+                                        searchState = searchState,
+                                        onPerformSearch = { q ->
+                                            when (val result = catalogSearchRepository.searchOverview(q)) {
+                                                is ApiResult.Success -> {
+                                                    val data = result.data
+                                                    val isEmpty = data.tracks.isEmpty() && data.albums.isEmpty() && data.artists.isEmpty()
+                                                    if (isEmpty) CatalogSearchUiState.Empty else CatalogSearchUiState.Success(data)
+                                                }
+                                                is ApiResult.HttpError -> CatalogSearchUiState.Error("Não foi possível carregar os resultados.")
+                                                is ApiResult.NetworkError -> CatalogSearchUiState.Error("Sem conexão com a internet.")
+                                                is ApiResult.Timeout -> CatalogSearchUiState.Error("A busca demorou demais. Tente novamente.")
+                                                is ApiResult.InvalidResponse -> CatalogSearchUiState.Error("Resposta inválida do servidor.")
+                                            }
+                                        },
+                                        onSearchStateChange = { searchState = it },
                                         onBack = {
                                             onNavigationItemSelected("home")
                                         },
