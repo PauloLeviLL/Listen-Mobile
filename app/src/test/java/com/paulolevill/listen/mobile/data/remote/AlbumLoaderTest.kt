@@ -142,6 +142,10 @@ class AlbumLoaderTest {
             override suspend fun getAlbumTracks(provider: String, albumId: String, artist: String, album: String): AlbumTracklistResponse {
                 throw CancellationException("cancelled tracklist")
             }
+
+            override suspend fun getTrending(): List<com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack> {
+                throw CancellationException("cancelled tracklist")
+            }
         }
 
         val repository = CatalogAlbumRepository(cancellingApi)

@@ -5,6 +5,7 @@ import com.paulolevill.listen.mobile.data.remote.dto.ArtistProfileResponse
 import com.paulolevill.listen.mobile.data.remote.dto.CatalogSearchOverviewResponse
 import com.paulolevill.listen.mobile.data.remote.dto.HealthResponse
 import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
+import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
 import retrofit2.http.GET
 import retrofit2.http.Path
 import retrofit2.http.Query
@@ -36,4 +37,7 @@ interface ListenApi {
         @Query("artist") artist: String,
         @Query("album") album: String
     ): AlbumTracklistResponse
+
+    @GET("api/catalog/trending")
+    suspend fun getTrending(): List<YouTubeCatalogTrack>
 }

@@ -205,6 +205,10 @@ class ArtistProfileLoaderTest {
             override suspend fun getAlbumTracks(provider: String, albumId: String, artist: String, album: String): com.paulolevill.listen.mobile.data.remote.dto.AlbumTracklistResponse {
                 throw CancellationException("cancelled profile")
             }
+
+            override suspend fun getTrending(): List<com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack> {
+                throw CancellationException("cancelled profile")
+            }
         }
 
         val repository = CatalogArtistRepository(cancellingApi)
@@ -239,6 +243,10 @@ class ArtistProfileLoaderTest {
             override suspend fun getAlbumTracks(provider: String, albumId: String, artist: String, album: String): com.paulolevill.listen.mobile.data.remote.dto.AlbumTracklistResponse {
                 throw CancellationException("cancelled discography")
             }
+
+            override suspend fun getTrending(): List<com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack> {
+                throw CancellationException("cancelled discography")
+            }
         }
 
         val repository = CatalogArtistRepository(cancellingApi)
@@ -271,6 +279,10 @@ class ArtistProfileLoaderTest {
             }
 
             override suspend fun getAlbumTracks(provider: String, albumId: String, artist: String, album: String): com.paulolevill.listen.mobile.data.remote.dto.AlbumTracklistResponse {
+                throw CancellationException("cancelled discography")
+            }
+
+            override suspend fun getTrending(): List<com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack> {
                 throw CancellationException("cancelled discography")
             }
         }

@@ -26,9 +26,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,9 +51,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.paulolevill.listen.mobile.data.playlist.Playlist
+import com.paulolevill.listen.mobile.data.remote.CatalogHomeRepository
 import com.paulolevill.listen.mobile.data.remote.CatalogSearchRepository
 import com.paulolevill.listen.mobile.data.remote.CatalogSearchUiState
 import com.paulolevill.listen.mobile.data.remote.ApiResult
+import com.paulolevill.listen.mobile.data.remote.HomeTrendingUiState
+import com.paulolevill.listen.mobile.data.remote.loadHomeTrendingUiState
 import com.paulolevill.listen.mobile.data.remote.dto.ArtistCardDto
 import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
 import com.paulolevill.listen.mobile.ui.album.AlbumScreen
@@ -73,6 +79,11 @@ import com.paulolevill.listen.mobile.ui.playlist.PlaylistScreen
 import com.paulolevill.listen.mobile.ui.profile.ProfileScreen
 import com.paulolevill.listen.mobile.ui.search.SearchScreen
 import com.paulolevill.listen.mobile.ui.settings.SettingsScreen
+import com.paulolevill.listen.mobile.ui.theme.ListenOnSurface
+import com.paulolevill.listen.mobile.ui.theme.ListenOnSurfaceVariant
+import com.paulolevill.listen.mobile.ui.theme.ListenSurfaceHigh
+import com.paulolevill.listen.mobile.ui.theme.ListenSurfaceLow
+import kotlinx.coroutines.launch
 
 private val HomeCategories = listOf(
     "Tudo",
@@ -155,6 +166,24 @@ fun HomeScreen(
             searchQuery = ""
             searchState = CatalogSearchUiState.Idle
             lastSearchedQuery = ""
+        }
+    }
+
+    val catalogHomeRepository = remember { CatalogHomeRepository() }
+    var homeTrendingState by remember {
+        mutableStateOf<HomeTrendingUiState>(HomeTrendingUiState.Idle)
+    }
+    val homeCoroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        homeTrendingState = HomeTrendingUiState.Loading
+        homeTrendingState = catalogHomeRepository.loadHomeTrendingUiState()
+    }
+
+    fun retryHomeTrending() {
+        homeCoroutineScope.launch {
+            homeTrendingState = HomeTrendingUiState.Loading
+            homeTrendingState = catalogHomeRepository.loadHomeTrendingUiState()
         }
     }
 
@@ -385,14 +414,24 @@ fun HomeScreen(
                                                 onPlayClick = onPlayRecommendations
                                             )
 
-                                            if (tracks.isNotEmpty()) {
-                                                Spacer(
-                                                    modifier = Modifier.height(20.dp)
+                                            Spacer(
+                                                modifier = Modifier.height(20.dp)
+                                            )
+
+                                            when (val trending = homeTrendingState) {
+                                                HomeTrendingUiState.Idle,
+                                                HomeTrendingUiState.Loading -> HomeTrendingLoading()
+
+                                                is HomeTrendingUiState.Success -> RecommendedTracksGrid(
+                                                    tracks = trending.tracks,
+                                                    onTrackClick = onTrackClick
                                                 )
 
-                                                RecommendedTracksGrid(
-                                                    tracks = tracks,
-                                                    onTrackClick = onTrackClick
+                                                HomeTrendingUiState.Empty -> HomeTrendingEmpty()
+
+                                                is HomeTrendingUiState.Error -> HomeTrendingError(
+                                                    message = trending.message,
+                                                    onRetry = { retryHomeTrending() }
                                                 )
                                             }
 
@@ -644,5 +683,103 @@ fun HomeScreen(
             },
             reduceMotion = reduceMotion
         )
+    }
+}
+
+@Composable
+private fun HomeTrendingLoading() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(28.dp),
+                color = ListenOnSurface,
+                strokeWidth = 2.dp
+            )
+
+            Spacer(
+                modifier = Modifier.height(14.dp)
+            )
+
+            Text(
+                text = "Carregando tendências...",
+                color = ListenOnSurfaceVariant,
+                fontSize = 12.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeTrendingEmpty() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "Nenhuma tendência disponível no momento.",
+            color = ListenOnSurfaceVariant,
+            fontSize = 12.sp
+        )
+    }
+}
+
+@Composable
+private fun HomeTrendingError(
+    message: String,
+    onRetry: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(ListenSurfaceLow)
+            .padding(horizontal = 20.dp, vertical = 22.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = "Não foi possível carregar as tendências",
+                color = ListenOnSurface,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            Spacer(
+                modifier = Modifier.height(7.dp)
+            )
+
+            Text(
+                text = message,
+                color = ListenOnSurfaceVariant,
+                fontSize = 12.sp,
+                lineHeight = 18.sp
+            )
+
+            Spacer(
+                modifier = Modifier.height(14.dp)
+            )
+
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(ListenSurfaceHigh)
+                    .clickable(onClick = onRetry)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = "Tentar novamente",
+                    color = ListenOnSurface,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
     }
 }

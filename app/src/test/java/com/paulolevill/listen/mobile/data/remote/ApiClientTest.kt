@@ -144,6 +144,10 @@ class ApiClientTest {
             override suspend fun getAlbumTracks(provider: String, albumId: String, artist: String, album: String): com.paulolevill.listen.mobile.data.remote.dto.AlbumTracklistResponse {
                 throw CancellationException("cancelled")
             }
+
+            override suspend fun getTrending(): List<com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack> {
+                throw CancellationException("cancelled")
+            }
         }
 
         try {
