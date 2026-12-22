@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -53,7 +56,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.paulolevill.listen.mobile.data.playlist.Playlist
+import com.paulolevill.listen.mobile.data.playlist.PlaylistListUiState
 import com.paulolevill.listen.mobile.ui.home.components.CategoryFilters
+import coil3.compose.SubcomposeAsyncImage
 
 private val LibraryBackground = Color(0xFF09090B)
 private val LibrarySurface = Color(0xFF141416)
@@ -71,13 +76,18 @@ private val LibraryFilters = listOf(
 
 @Composable
 fun LibraryScreen(
-    playlists: List<Playlist> = emptyList(),
+    playlistListState: PlaylistListUiState = PlaylistListUiState.Idle,
+    onRetryPlaylists: () -> Unit = {},
     onPlaylistClick: (Playlist) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedFilter by remember { mutableStateOf<String?>(null) }
     var selectedSort by remember { mutableStateOf("Recentes") }
     var isGridView by remember { mutableStateOf(false) }
+
+    val playlists = (playlistListState as? PlaylistListUiState.Success)
+        ?.playlists
+        ?: emptyList()
 
     val density = LocalDensity.current
     val statusBarHeight = with(density) {
@@ -274,90 +284,60 @@ fun LibraryScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            if (visiblePlaylists.isNotEmpty()) {
-                if (isGridView) {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(2),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentPadding = PaddingValues(bottom = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        items(
-                            items = visiblePlaylists,
-                            key = { it.id }
-                        ) { playlist ->
-                            PlaylistGridCard(
-                                playlist = playlist,
-                                onClick = { onPlaylistClick(playlist) }
-                            )
+            when (playlistListState) {
+                PlaylistListUiState.Idle,
+                PlaylistListUiState.Loading -> LibraryLoadingState()
+
+                is PlaylistListUiState.Error -> LibraryErrorState(
+                    message = playlistListState.message,
+                    onRetry = onRetryPlaylists
+                )
+
+                PlaylistListUiState.Empty -> LibraryEmptyState()
+
+                is PlaylistListUiState.Success -> {
+                    if (visiblePlaylists.isNotEmpty()) {
+                        if (isGridView) {
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(2),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                                contentPadding = PaddingValues(bottom = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                items(
+                                    items = visiblePlaylists,
+                                    key = { it.id }
+                                ) { playlist ->
+                                    PlaylistGridCard(
+                                        playlist = playlist,
+                                        onClick = { onPlaylistClick(playlist) }
+                                    )
+                                }
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                                contentPadding = PaddingValues(bottom = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                items(
+                                    items = visiblePlaylists,
+                                    key = { it.id }
+                                ) { playlist ->
+                                    PlaylistRow(
+                                        playlist = playlist,
+                                        onClick = { onPlaylistClick(playlist) }
+                                    )
+                                }
+                            }
                         }
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentPadding = PaddingValues(bottom = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(
-                            items = visiblePlaylists,
-                            key = { it.id }
-                        ) { playlist ->
-                            PlaylistRow(
-                                playlist = playlist,
-                                onClick = { onPlaylistClick(playlist) }
-                            )
-                        }
-                    }
-                }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(68.dp)
-                                .clip(CircleShape)
-                                .background(LibrarySurfaceHigh),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.MusicNote,
-                                contentDescription = null,
-                                tint = LibraryMuted,
-                                modifier = Modifier.size(30.dp)
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(18.dp))
-
-                        Text(
-                            text = "Sua biblioteca está vazia",
-                            color = LibraryText,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center
-                        )
-
-                        Spacer(modifier = Modifier.height(7.dp))
-
-                        Text(
-                            text = "Suas playlists, artistas e álbuns\naparecerão aqui.",
-                            color = LibraryMuted,
-                            fontSize = 12.sp,
-                            lineHeight = 18.sp,
-                            textAlign = TextAlign.Center
-                        )
+                    } else {
+                        LibraryEmptyState()
                     }
                 }
             }
@@ -381,6 +361,7 @@ private fun PlaylistRow(
     ) {
         PlaylistCoverBox(
             coverId = playlist.coverId,
+            coverUrl = playlist.coverUrl,
             modifier = Modifier.size(64.dp),
             iconSize = 26
         )
@@ -422,6 +403,7 @@ private fun PlaylistGridCard(
     ) {
         PlaylistCoverBox(
             coverId = playlist.coverId,
+            coverUrl = playlist.coverUrl,
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f),
@@ -452,8 +434,136 @@ private fun PlaylistGridCard(
 }
 
 @Composable
+private fun ColumnScope.LibraryLoadingState() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .weight(1f),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(28.dp),
+                color = LibraryText,
+                strokeWidth = 2.dp
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Text(
+                text = "Carregando suas playlists...",
+                color = LibraryMuted,
+                fontSize = 12.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.LibraryEmptyState() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .weight(1f),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier
+                    .size(68.dp)
+                    .clip(CircleShape)
+                    .background(LibrarySurfaceHigh),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.MusicNote,
+                    contentDescription = null,
+                    tint = LibraryMuted,
+                    modifier = Modifier.size(30.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Text(
+                text = "Sua biblioteca está vazia",
+                color = LibraryText,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(7.dp))
+
+            Text(
+                text = "Suas playlists, artistas e álbuns\naparecerão aqui.",
+                color = LibraryMuted,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.LibraryErrorState(
+    message: String,
+    onRetry: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .weight(1f),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(LibrarySurface)
+                .padding(horizontal = 20.dp, vertical = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "Não foi possível carregar suas playlists",
+                color = LibraryText,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            Spacer(modifier = Modifier.height(7.dp))
+
+            Text(
+                text = message,
+                color = LibraryMuted,
+                fontSize = 12.sp,
+                lineHeight = 18.sp
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(LibrarySurfaceHigh)
+                    .clickable(onClick = onRetry)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = "Tentar novamente",
+                    color = LibraryText,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun PlaylistCoverBox(
     coverId: String?,
+    coverUrl: String? = null,
     modifier: Modifier = Modifier,
     iconSize: Int
 ) {
@@ -486,13 +596,29 @@ private fun PlaylistCoverBox(
             .background(brush),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = Icons.Default.MusicNote,
-            contentDescription = null,
-            tint = Color.White.copy(alpha = 0.85f),
-            modifier = Modifier.size(iconSize.dp)
-        )
+        if (coverId == null && !coverUrl.isNullOrBlank()) {
+            SubcomposeAsyncImage(
+                model = coverUrl,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                loading = { LibraryCoverIcon(iconSize) },
+                error = { LibraryCoverIcon(iconSize) }
+            )
+        } else {
+            LibraryCoverIcon(iconSize)
+        }
     }
+}
+
+@Composable
+private fun LibraryCoverIcon(iconSize: Int) {
+    Icon(
+        imageVector = Icons.Default.MusicNote,
+        contentDescription = null,
+        tint = Color.White.copy(alpha = 0.85f),
+        modifier = Modifier.size(iconSize.dp)
+    )
 }
 
 @Composable

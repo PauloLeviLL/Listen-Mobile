@@ -1,5 +1,7 @@
 package com.paulolevill.listen.mobile.data.playlist
 
+import com.paulolevill.listen.mobile.data.auth.AuthUiState
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -16,7 +18,12 @@ class PlaylistCoordinatorTest {
     @Before
     fun setUp() {
         source = FakeLocalPlaylistSource()
-        coordinator = PlaylistCoordinator(source)
+        coordinator = PlaylistCoordinator(
+            localSource = source,
+            remoteSource = FakeRemotePlaylistSource(),
+            coverStore = InMemoryPlaylistCoverStore(),
+            authState = MutableStateFlow(AuthUiState.LoggedOut)
+        )
     }
 
     @Test

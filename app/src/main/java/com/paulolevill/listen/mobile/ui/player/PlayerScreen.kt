@@ -5,17 +5,27 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.media3.common.Player
 import com.paulolevill.listen.mobile.R
+import com.paulolevill.listen.mobile.data.auth.AuthSession
+import com.paulolevill.listen.mobile.data.auth.AuthUiState
 import com.paulolevill.listen.mobile.data.playlist.Playlist
+import com.paulolevill.listen.mobile.data.playlist.PlaylistCoordinator
+import com.paulolevill.listen.mobile.data.playlist.PlaylistListUiState
 import com.paulolevill.listen.mobile.data.playlist.PlaylistRepository
+import com.paulolevill.listen.mobile.data.playlist.RemotePlaylistRepository
+import com.paulolevill.listen.mobile.data.playlist.SharedPreferencesPlaylistCoverStore
+import com.paulolevill.listen.mobile.data.remote.ApiClient
 import com.paulolevill.listen.mobile.playback.PlaybackController
 import com.paulolevill.listen.mobile.ui.album.AlbumSelectionState
 import com.paulolevill.listen.mobile.ui.artist.ArtistSelectionState
@@ -25,6 +35,7 @@ import com.paulolevill.listen.mobile.ui.profile.ProfileScreen
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedAlbumUi
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedTrackUi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun PlayerScreen(
@@ -71,9 +82,56 @@ fun PlayerScreen(
         PlaylistRepository(lifecycleOwner as Context)
     }
 
-    val playlists = remember(playlistRepository) {
+    // C2: leitura remota autenticada via coordinator (isolada por conta).
+    val remotePlaylistSource = remember {
+        RemotePlaylistRepository(ApiClient.api)
+    }
+    val playlistCoverStore = remember(lifecycleOwner) {
+        SharedPreferencesPlaylistCoverStore(lifecycleOwner as Context)
+    }
+    val playlistCoordinator = remember(lifecycleOwner) {
+        PlaylistCoordinator(
+            localSource = playlistRepository,
+            remoteSource = remotePlaylistSource,
+            coverStore = playlistCoverStore,
+            authState = AuthSession.state
+        )
+    }
+
+    val authState by AuthSession.state.collectAsState()
+    val playlistListState by playlistCoordinator.listState.collectAsState()
+    val playlistDetailState by playlistCoordinator.detailState.collectAsState()
+    val playlistRetryScope = rememberCoroutineScope()
+
+    LaunchedEffect(playlistCoordinator, authState) {
+        playlistCoordinator.onAuthStateChanged(authState)
+
+        // Evita manter uma playlist remota selecionada após logout:
+        // sem sessão, o detalhe não tem fonte e a tela ficaria presa
+        // ao indicador de carregamento.
+        if (authState is AuthUiState.LoggedOut) {
+            selectedPlaylist.value = null
+            isAddingTracks.value = false
+        }
+    }
+
+    LaunchedEffect(playlistCoordinator, selectedPlaylist.value) {
+        val playlist = selectedPlaylist.value
+
+        if (playlist != null && playlist.isRemote) {
+            playlistCoordinator.loadDetail(playlist.id)
+        } else {
+            playlistCoordinator.resetDetail()
+        }
+    }
+
+    val playlists = remember(playlistListState) {
         mutableStateListOf<Playlist>().apply {
-            addAll(playlistRepository.getPlaylists())
+            addAll(
+                (playlistListState as? PlaylistListUiState.Success)
+                    ?.playlists
+                    ?: emptyList()
+            )
         }
     }
 
@@ -167,6 +225,20 @@ fun PlayerScreen(
         tracks = emptyList<RecommendedTrackUi>(),
         albums = emptyList<RecommendedAlbumUi>(),
         playlists = playlists,
+        playlistListState = playlistListState,
+        onRetryPlaylists = {
+            playlistRetryScope.launch {
+                playlistCoordinator.retry()
+            }
+        },
+        playlistDetailState = playlistDetailState,
+        onRetryPlaylistDetail = {
+            playlistRetryScope.launch {
+                selectedPlaylist.value?.let { playlist ->
+                    playlistCoordinator.loadDetail(playlist.id)
+                }
+            }
+        },
 
         onCreatePlaylist = { name ->
             val playlist = playlistRepository.createPlaylist(name)

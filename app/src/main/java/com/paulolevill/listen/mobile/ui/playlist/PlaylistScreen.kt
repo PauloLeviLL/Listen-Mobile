@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -48,11 +49,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.paulolevill.listen.mobile.data.playlist.Playlist
+import com.paulolevill.listen.mobile.data.playlist.PlaylistDetailUiState
+import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
+import coil3.compose.SubcomposeAsyncImage
 
 private val PlaylistBackground = Color(0xFF141414)
 private val PlaylistTopBarSurface = Color(0xFF141416)
@@ -109,6 +115,8 @@ fun PlaylistScreen(
     onCoverChange: (String?) -> Unit,
     onShare: () -> Unit,
     onAddTracks: () -> Unit,
+    detailState: PlaylistDetailUiState = PlaylistDetailUiState.Idle,
+    onDetailRetry: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -282,6 +290,19 @@ fun PlaylistScreen(
                                 },
                             contentAlignment = Alignment.Center
                         ) {
+                            if (playlist.coverId == null &&
+                                !playlist.coverUrl.isNullOrBlank()
+                            ) {
+                                SubcomposeAsyncImage(
+                                    model = playlist.coverUrl,
+                                    contentDescription = null,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop,
+                                    loading = {},
+                                    error = {}
+                                )
+                            }
+
                             Icon(
                                 imageVector = Icons.Default.Edit,
                                 contentDescription = "Alterar capa",
@@ -446,83 +467,39 @@ fun PlaylistScreen(
 
                 Spacer(modifier = Modifier.height(28.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Músicas recomendadas",
-                        color = Color.White,
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold
+                if (playlist.isRemote) {
+                    RemotePlaylistTracksSection(
+                        detailState = detailState,
+                        onAddTracks = onAddTracks,
+                        onRetry = onDetailRetry
                     )
-
-                    Spacer(modifier = Modifier.weight(1f))
-
-                    Text(
-                        text = "0 na playlist",
-                        color = PlaylistSecondaryText,
-                        fontSize = 12.sp
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(PlaylistSurface)
-                        .padding(
-                            horizontal = 18.dp,
-                            vertical = 24.dp
-                        ),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF2D2D30)),
-                        contentAlignment = Alignment.Center
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.MusicNote,
-                            contentDescription = null,
-                            tint = PlaylistSecondaryText,
-                            modifier = Modifier.size(23.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Text(
-                        text = "Sua playlist está começando",
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Text(
-                        text = "Adicione músicas para montar sua seleção.",
-                        color = PlaylistSecondaryText,
-                        fontSize = 12.sp
-                    )
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    TextButton(onClick = onAddTracks) {
                         Text(
-                            text = "Encontrar músicas",
+                            text = "Músicas recomendadas",
                             color = Color.White,
-                            fontWeight = FontWeight.SemiBold
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        Spacer(modifier = Modifier.weight(1f))
+
+                        Text(
+                            text = "0 na playlist",
+                            color = PlaylistSecondaryText,
+                            fontSize = 12.sp
                         )
                     }
-                }
 
-                Spacer(modifier = Modifier.height(40.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    PlaylistTracksEmptyState(onAddTracks = onAddTracks)
+
+                    Spacer(modifier = Modifier.height(40.dp))
+                }
             }
         }
     }
@@ -667,5 +644,209 @@ fun PlaylistScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun RemotePlaylistTracksSection(
+    detailState: PlaylistDetailUiState,
+    onAddTracks: () -> Unit,
+    onRetry: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "Músicas",
+            color = Color.White,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(modifier = Modifier.weight(1f))
+
+        Text(
+            text = if (detailState is PlaylistDetailUiState.Success) {
+                "${detailState.tracks.size} na playlist"
+            } else {
+                ""
+            },
+            color = PlaylistSecondaryText,
+            fontSize = 12.sp
+        )
+    }
+
+    Spacer(modifier = Modifier.height(16.dp))
+
+    when (detailState) {
+        PlaylistDetailUiState.Idle,
+        PlaylistDetailUiState.Loading -> Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(28.dp),
+                color = PlaylistSecondaryText,
+                strokeWidth = 2.dp
+            )
+        }
+
+        is PlaylistDetailUiState.Error -> Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(PlaylistSurface)
+                .padding(horizontal = 18.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = detailState.message,
+                color = PlaylistSecondaryText,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            TextButton(onClick = onRetry) {
+                Text(
+                    text = "Tentar novamente",
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        is PlaylistDetailUiState.Success -> {
+            if (detailState.tracks.isEmpty()) {
+                PlaylistTracksEmptyState(onAddTracks = onAddTracks)
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(PlaylistSurface)
+                        .padding(vertical = 8.dp)
+                ) {
+                    detailState.tracks.forEach { track ->
+                        PlaylistTrackRow(track = track)
+                    }
+                }
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(40.dp))
+}
+
+@Composable
+private fun PlaylistTracksEmptyState(
+    onAddTracks: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(PlaylistSurface)
+            .padding(
+                horizontal = 18.dp,
+                vertical = 24.dp
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF2D2D30)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.MusicNote,
+                contentDescription = null,
+                tint = PlaylistSecondaryText,
+                modifier = Modifier.size(23.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Text(
+            text = "Sua playlist está começando",
+            color = Color.White,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Text(
+            text = "Adicione músicas para montar sua seleção.",
+            color = PlaylistSecondaryText,
+            fontSize = 12.sp
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        TextButton(onClick = onAddTracks) {
+            Text(
+                text = "Encontrar músicas",
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlaylistTrackRow(
+    track: YouTubeCatalogTrack
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(Color(0xFF2D2D30)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.MusicNote,
+                contentDescription = null,
+                tint = PlaylistSecondaryText,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = track.title,
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(modifier = Modifier.height(2.dp))
+
+            Text(
+                text = track.artist,
+                color = PlaylistSecondaryText,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }

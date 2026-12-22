@@ -59,6 +59,8 @@ import com.paulolevill.listen.mobile.data.auth.AuthEvent
 import com.paulolevill.listen.mobile.data.auth.AuthSession
 import com.paulolevill.listen.mobile.data.auth.AuthUiState
 import com.paulolevill.listen.mobile.data.playlist.Playlist
+import com.paulolevill.listen.mobile.data.playlist.PlaylistDetailUiState
+import com.paulolevill.listen.mobile.data.playlist.PlaylistListUiState
 import com.paulolevill.listen.mobile.data.remote.CatalogHomeRepository
 import com.paulolevill.listen.mobile.data.remote.CatalogSearchRepository
 import com.paulolevill.listen.mobile.data.remote.CatalogSearchUiState
@@ -135,6 +137,10 @@ fun HomeScreen(
     onPlaylistAddTracks: () -> Unit = {},
     isAddingTracks: Boolean = false,
     onAddTracksBack: () -> Unit = {},
+    playlistListState: PlaylistListUiState = PlaylistListUiState.Idle,
+    onRetryPlaylists: () -> Unit = {},
+    playlistDetailState: PlaylistDetailUiState = PlaylistDetailUiState.Idle,
+    onRetryPlaylistDetail: () -> Unit = {},
     modifier: Modifier = Modifier,
     onSearchClick: () -> Unit = {},
     onNotificationsClick: () -> Unit = {},
@@ -336,6 +342,8 @@ fun HomeScreen(
                                 onCoverChange = onPlaylistCoverChange,
                                 onShare = onPlaylistShare,
                                 onAddTracks = onPlaylistAddTracks,
+                                detailState = playlistDetailState,
+                                onDetailRetry = onRetryPlaylistDetail,
                                 modifier = Modifier.weight(1f)
                             )
                         } else {
@@ -387,7 +395,8 @@ fun HomeScreen(
 
                                 "library" -> {
                                     LibraryScreen(
-                                        playlists = playlists,
+                                        playlistListState = playlistListState,
+                                        onRetryPlaylists = onRetryPlaylists,
                                         onPlaylistClick = onPlaylistClick,
                                         modifier = Modifier.weight(1f)
                                     )
@@ -395,7 +404,8 @@ fun HomeScreen(
 
                                 "profile" -> {
                                     ProfileScreen(
-                                        playlists = playlists,
+                                        playlistListState = playlistListState,
+                                        onRetryPlaylists = onRetryPlaylists,
                                         onPlaylistClick = onPlaylistClick,
                                         authUser = authUser,
                                         onEditClick = onProfileEditClick,
