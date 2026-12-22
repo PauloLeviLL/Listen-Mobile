@@ -21,14 +21,14 @@ data class Playlist(
     val isRemote: Boolean = false
 )
 
-class PlaylistRepository(context: Context) {
+class PlaylistRepository(context: Context) : LocalPlaylistSource {
 
     private val preferences = context.applicationContext.getSharedPreferences(
         "listen_playlists",
         Context.MODE_PRIVATE
     )
 
-    fun getPlaylists(): List<Playlist> {
+    override fun getPlaylists(): List<Playlist> {
         val storedPlaylists = preferences.getString(KEY_PLAYLISTS, "[]")
             ?: "[]"
 
@@ -52,7 +52,7 @@ class PlaylistRepository(context: Context) {
         }
     }
 
-    fun createPlaylist(name: String): Playlist {
+    override fun createPlaylist(name: String): Playlist {
         val playlist = Playlist(
             id = UUID.randomUUID().toString(),
             name = name.trim(),
@@ -64,7 +64,7 @@ class PlaylistRepository(context: Context) {
         return playlist
     }
 
-    fun renamePlaylist(id: String, newName: String): Playlist? {
+    override fun renamePlaylist(id: String, newName: String): Playlist? {
         val trimmedName = newName.trim()
 
         if (trimmedName.isBlank()) return null
@@ -74,13 +74,13 @@ class PlaylistRepository(context: Context) {
         }
     }
 
-    fun updateCover(id: String, coverId: String?): Playlist? {
+    override fun updateCover(id: String, coverId: String?): Playlist? {
         return updatePlaylist(id) {
             it.copy(coverId = coverId)
         }
     }
 
-    fun updateVisibility(id: String, isPublic: Boolean): Playlist? {
+    override fun updateVisibility(id: String, isPublic: Boolean): Playlist? {
         return updatePlaylist(id) {
             it.copy(isPublic = isPublic)
         }
