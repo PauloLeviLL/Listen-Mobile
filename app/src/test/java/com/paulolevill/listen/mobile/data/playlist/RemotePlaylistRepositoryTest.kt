@@ -184,6 +184,136 @@ class RemotePlaylistRepositoryTest {
         assertEquals(404, (result as ApiResult.HttpError).code)
     }
 
+    @Test
+    fun createPlaylist_sendsTrimmedNameAndMapsSummary() = runTest {
+        server.enqueue(
+            json(
+                200,
+                """
+                {
+                  "id":"n1",
+                  "name":"Nova",
+                  "description":null,
+                  "trackCount":0,
+                  "coverUrl":null,
+                  "updatedAtUtc":"2026-12-14T14:00:00Z"
+                }
+                """.trimIndent()
+            )
+        )
+
+        val result = RemotePlaylistRepository(
+            ApiClient.createApi(server.url("/").toString())
+        ).createPlaylist("  Nova  ")
+
+        assertTrue(result is ApiResult.Success)
+        val playlist = (result as ApiResult.Success).data
+        assertEquals("n1", playlist.id)
+        assertEquals("Nova", playlist.name)
+        assertEquals(0, playlist.trackCount)
+        assertTrue(playlist.isRemote)
+
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/playlists", request.path)
+
+        val body = request.body.readUtf8()
+        assertTrue(body.contains("\"name\":\"Nova\""))
+    }
+
+    @Test
+    fun createPlaylist_httpError_propagatesCodeAndApiMessage() = runTest {
+        server.enqueue(json(400, """{"message":"Nome inválido."}"""))
+
+        val result = RemotePlaylistRepository(
+            ApiClient.createApi(server.url("/").toString())
+        ).createPlaylist("X")
+
+        assertTrue(result is ApiResult.HttpError)
+        val error = result as ApiResult.HttpError
+        assertEquals(400, error.code)
+        assertEquals("Nome inválido.", error.apiMessage)
+    }
+
+    @Test
+    fun renamePlaylist_sendsOnlyNameInPatchBody() = runTest {
+        server.enqueue(
+            json(
+                200,
+                """
+                {
+                  "id":"g1",
+                  "name":"Renomeada",
+                  "description":"Mantida",
+                  "trackCount":2,
+                  "coverUrl":"https://img/capa.jpg",
+                  "updatedAtUtc":"2026-12-15T10:00:00Z"
+                }
+                """.trimIndent()
+            )
+        )
+
+        val result = RemotePlaylistRepository(
+            ApiClient.createApi(server.url("/").toString())
+        ).renamePlaylist("g1", " Renomeada ")
+
+        assertTrue(result is ApiResult.Success)
+        val playlist = (result as ApiResult.Success).data
+        assertEquals("g1", playlist.id)
+        assertEquals("Renomeada", playlist.name)
+        assertEquals("Mantida", playlist.description)
+        assertTrue(playlist.isRemote)
+
+        val request = server.takeRequest()
+        assertEquals("PATCH", request.method)
+        assertEquals("/api/playlists/g1", request.path)
+
+        // Patch parcial: apenas o nome viaja; descrição/visibilidade
+        // não são sobrescritas (campos nulos omitidos na serialização).
+        val body = request.body.readUtf8()
+        assertEquals("""{"name":"Renomeada"}""", body)
+    }
+
+    @Test
+    fun renamePlaylist_httpError_propagatesApiMessage() = runTest {
+        server.enqueue(json(404, """{"message":"Playlist não encontrada."}"""))
+
+        val result = RemotePlaylistRepository(
+            ApiClient.createApi(server.url("/").toString())
+        ).renamePlaylist("g1", "Nova")
+
+        assertTrue(result is ApiResult.HttpError)
+        assertEquals("Playlist não encontrada.", (result as ApiResult.HttpError).apiMessage)
+    }
+
+    @Test
+    fun deletePlaylist_successOnNoContent() = runTest {
+        server.enqueue(MockResponse().setResponseCode(204))
+
+        val result = RemotePlaylistRepository(
+            ApiClient.createApi(server.url("/").toString())
+        ).deletePlaylist("g1")
+
+        assertTrue(result is ApiResult.Success)
+
+        val request = server.takeRequest()
+        assertEquals("DELETE", request.method)
+        assertEquals("/api/playlists/g1", request.path)
+    }
+
+    @Test
+    fun deletePlaylist_httpError_propagatesApiMessage() = runTest {
+        server.enqueue(json(404, """{"message":"Playlist não encontrada."}"""))
+
+        val result = RemotePlaylistRepository(
+            ApiClient.createApi(server.url("/").toString())
+        ).deletePlaylist("g1")
+
+        assertTrue(result is ApiResult.HttpError)
+        assertEquals(404, (result as ApiResult.HttpError).code)
+        assertEquals("Playlist não encontrada.", (result as ApiResult.HttpError).apiMessage)
+    }
+
     private fun json(code: Int, body: String): MockResponse = MockResponse()
         .setResponseCode(code)
         .setHeader("Content-Type", "application/json")

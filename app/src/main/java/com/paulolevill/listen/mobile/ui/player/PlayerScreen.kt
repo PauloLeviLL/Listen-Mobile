@@ -2,6 +2,7 @@
 package com.paulolevill.listen.mobile.ui.player
 
 import android.content.Context
+import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -12,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -23,6 +25,7 @@ import com.paulolevill.listen.mobile.data.playlist.Playlist
 import com.paulolevill.listen.mobile.data.playlist.PlaylistCoordinator
 import com.paulolevill.listen.mobile.data.playlist.PlaylistListUiState
 import com.paulolevill.listen.mobile.data.playlist.PlaylistRepository
+import com.paulolevill.listen.mobile.data.playlist.PlaylistWriteResult
 import com.paulolevill.listen.mobile.data.playlist.RemotePlaylistRepository
 import com.paulolevill.listen.mobile.data.playlist.SharedPreferencesPlaylistCoverStore
 import com.paulolevill.listen.mobile.data.remote.ApiClient
@@ -102,6 +105,14 @@ fun PlayerScreen(
     val playlistListState by playlistCoordinator.listState.collectAsState()
     val playlistDetailState by playlistCoordinator.detailState.collectAsState()
     val playlistRetryScope = rememberCoroutineScope()
+
+    val context = LocalContext.current
+
+    // Falhas de escrita (C3) usam o mesmo feedback do aviso de sessão
+    // expirada: Toast, sem alterar o layout aprovado.
+    fun showWriteError(message: String) {
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
 
     LaunchedEffect(playlistCoordinator, authState) {
         playlistCoordinator.onAuthStateChanged(authState)
@@ -240,13 +251,27 @@ fun PlayerScreen(
             }
         },
 
+        // C3: a criação passa pelo coordinator, que ramifica por
+        // autenticação (remoto para logado, local para deslogado) e
+        // reemite a lista — o snapshot local é regenerado a partir do
+        // playlistListState.
         onCreatePlaylist = { name ->
-            val playlist = playlistRepository.createPlaylist(name)
+            playlistRetryScope.launch {
+                when (val result = playlistCoordinator.createPlaylist(name)) {
+                    is PlaylistWriteResult.Success -> {
+                        selectedPlaylist.value = result.playlist
+                        isAddingTracks.value = false
+                        selectedNavigationItem.value = "library"
+                    }
 
-            playlists.add(playlist)
-            selectedPlaylist.value = playlist
-            isAddingTracks.value = false
-            selectedNavigationItem.value = "library"
+                    is PlaylistWriteResult.Error -> {
+                        showWriteError(result.message)
+                    }
+
+                    PlaylistWriteResult.Discarded,
+                    PlaylistWriteResult.Deleted -> Unit
+                }
+            }
         },
 
         playerTitle = currentTitle,
@@ -311,43 +336,44 @@ fun PlayerScreen(
             selectedPlaylist.value = null
         },
 
+        // C3: renomear/capa passam pelo coordinator. A lista é atualizada
+        // por ele (patch por id); a UI apenas reflete a playlist aberta.
         onPlaylistRename = { newName ->
             selectedPlaylist.value?.let { current ->
-                val updated = playlistRepository.renamePlaylist(
-                    current.id,
-                    newName
-                )
+                playlistRetryScope.launch {
+                    when (
+                        val result = playlistCoordinator.renamePlaylist(
+                            current.id,
+                            newName
+                        )
+                    ) {
+                        is PlaylistWriteResult.Success -> {
+                            if (selectedPlaylist.value?.id == result.playlist.id) {
+                                selectedPlaylist.value = result.playlist
+                            }
+                        }
 
-                if (updated != null) {
-                    val index = playlists.indexOfFirst {
-                        it.id == updated.id
+                        is PlaylistWriteResult.Error -> {
+                            showWriteError(result.message)
+                        }
+
+                        PlaylistWriteResult.Discarded,
+                        PlaylistWriteResult.Deleted -> Unit
                     }
-
-                    if (index >= 0) {
-                        playlists[index] = updated
-                    }
-
-                    selectedPlaylist.value = updated
                 }
             }
         },
 
         onPlaylistCoverChange = { coverId ->
             selectedPlaylist.value?.let { current ->
-                val updated = playlistRepository.updateCover(
+                val updated = playlistCoordinator.updateCover(
                     current.id,
                     coverId
                 )
 
-                if (updated != null) {
-                    val index = playlists.indexOfFirst {
-                        it.id == updated.id
-                    }
-
-                    if (index >= 0) {
-                        playlists[index] = updated
-                    }
-
+                if (updated != null &&
+                    selectedPlaylist.value?.id == updated.id
+                ) {
                     selectedPlaylist.value = updated
                 }
             }
@@ -370,6 +396,35 @@ fun PlayerScreen(
                     }
 
                     selectedPlaylist.value = updated
+                }
+            }
+        },
+
+        // C3: exclusão remota (somente playlists remotas exibem a ação na
+        // interface). O coordinator limpa lista, detalhe e o espelho de
+        // capa da conta atual; a UI fecha a playlist excluída.
+        onPlaylistDelete = {
+            selectedPlaylist.value?.let { current ->
+                val playlistId = current.id
+
+                playlistRetryScope.launch {
+                    when (
+                        val result = playlistCoordinator.deletePlaylist(playlistId)
+                    ) {
+                        PlaylistWriteResult.Deleted -> {
+                            if (selectedPlaylist.value?.id == playlistId) {
+                                selectedPlaylist.value = null
+                                isAddingTracks.value = false
+                            }
+                        }
+
+                        is PlaylistWriteResult.Error -> {
+                            showWriteError(result.message)
+                        }
+
+                        is PlaylistWriteResult.Success,
+                        PlaylistWriteResult.Discarded -> Unit
+                    }
                 }
             }
         },

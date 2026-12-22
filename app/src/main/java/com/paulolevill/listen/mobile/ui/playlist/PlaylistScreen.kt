@@ -115,6 +115,7 @@ fun PlaylistScreen(
     onCoverChange: (String?) -> Unit,
     onShare: () -> Unit,
     onAddTracks: () -> Unit,
+    onDelete: () -> Unit = {},
     detailState: PlaylistDetailUiState = PlaylistDetailUiState.Idle,
     onDetailRetry: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -122,6 +123,7 @@ fun PlaylistScreen(
     var showMenu by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var showCoverDialog by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
 
     var editedName by remember(playlist.id, playlist.name) {
         mutableStateOf(playlist.name)
@@ -241,6 +243,23 @@ fun PlaylistScreen(
                                 onShare()
                             }
                         )
+
+                        // C3: exclusão existe apenas no remoto (o
+                        // repositório local não exclui — decisão C1).
+                        if (playlist.isRemote) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        "Excluir playlist",
+                                        color = Color.White
+                                    )
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    showDeleteDialog = true
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -640,6 +659,55 @@ fun PlaylistScreen(
                     Text(
                         "Fechar",
                         color = Color.White
+                    )
+                }
+            }
+        )
+    }
+
+    // C3: confirmação obrigatória antes da exclusão remota.
+    if (showDeleteDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showDeleteDialog = false
+            },
+            containerColor = PlaylistSurface,
+            title = {
+                Text(
+                    text = "Excluir playlist",
+                    color = Color.White
+                )
+            },
+            text = {
+                Text(
+                    text = "A playlist \"${playlist.name}\" será excluída " +
+                        "permanentemente. Esta ação não pode ser desfeita.",
+                    color = PlaylistSecondaryText
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteDialog = false
+                        onDelete()
+                    }
+                ) {
+                    Text(
+                        "Excluir",
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteDialog = false
+                    }
+                ) {
+                    Text(
+                        "Cancelar",
+                        color = PlaylistSecondaryText
                     )
                 }
             }

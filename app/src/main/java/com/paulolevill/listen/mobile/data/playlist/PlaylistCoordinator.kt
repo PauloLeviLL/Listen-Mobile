@@ -21,8 +21,11 @@ import kotlinx.coroutines.flow.asStateFlow
  * anterior) são descartadas. O armazenamento persistente de capas nunca
  * é apagado em login/logout.
  *
- * Escritas (create/rename/cover/visibility) permanecem delegadas à
- * fonte local nesta fase; escritas remotas pertencem à C3.
+ * Escritas (C3): create/rename/delete/capa ramificam por autenticação —
+ * deslogado usa exclusivamente a fonte local; logado usa a API da conta
+ * atual com guard de conta, invalidação de buscas em voo e patch
+ * idempotente da lista por id. A exclusão local não existe (decisão C1)
+ * e a visibilidade permanece local (fora do escopo da C3).
  */
 class PlaylistCoordinator(
     private val localSource: LocalPlaylistSource,
@@ -43,17 +46,177 @@ class PlaylistCoordinator(
     @Volatile
     private var listFetchGeneration = 0
 
-    // Operações locais (C1) preservadas: escritas seguem locais até a C3.
+    // Leitura local (C1) preservada.
 
     fun getPlaylists(): List<Playlist> = localSource.getPlaylists()
 
-    fun createPlaylist(name: String): Playlist = localSource.createPlaylist(name)
+    // -------------------------------------------------------------------------
+    // Escritas (C3): ramificam pela autenticação.
+    //
+    // - Deslogado: exclusivamente [LocalPlaylistSource] (experiência atual);
+    //   a lista é reemitida pelo coordinator, que passa a ser a fonte única
+    //   de verdade consumida pela UI.
+    // - Logado: [RemotePlaylistSource] da conta atual, com guard de conta
+    //   ([isCurrentAccount]), invalidação de buscas em voo (geração) e patch
+    //   idempotente da lista por id.
+    //
+    // A exclusão local não existe (decisão C1) e a interface não a oferece;
+    // a visibilidade permanece local (fora do escopo da C3).
+    // -------------------------------------------------------------------------
 
-    fun renamePlaylist(id: String, newName: String): Playlist? =
-        localSource.renamePlaylist(id, newName)
+    suspend fun createPlaylist(name: String): PlaylistWriteResult {
+        val trimmedName = name.trim()
 
-    fun updateCover(id: String, coverId: String?): Playlist? =
-        localSource.updateCover(id, coverId)
+        if (trimmedName.isBlank()) {
+            return PlaylistWriteResult.Error("Informe um nome para a playlist.")
+        }
+
+        val state = authState.value
+
+        if (state !is AuthUiState.LoggedIn) {
+            val playlist = localSource.createPlaylist(trimmedName)
+            publishLocalList()
+            return PlaylistWriteResult.Success(playlist)
+        }
+
+        val userId = state.user.id
+        val result = remoteSource.createPlaylist(trimmedName)
+
+        return when {
+            !isCurrentAccount(userId) -> PlaylistWriteResult.Discarded
+
+            result is ApiResult.Success -> {
+                val playlist = applyCoverMirror(result.data, userId)
+                listFetchGeneration++
+
+                if (!patchListOnCreate(playlist)) {
+                    // Lista não está em estado patchável (Loading/Error):
+                    // recarrega para não prender a UI num estado transitório
+                    // e para que a nova playlist apareça.
+                    fetchRemoteList(userId)
+                }
+
+                PlaylistWriteResult.Success(playlist)
+            }
+
+            else -> PlaylistWriteResult.Error(
+                writeErrorMessage(result, "Não foi possível criar a playlist.")
+            )
+        }
+    }
+
+    suspend fun renamePlaylist(id: String, newName: String): PlaylistWriteResult {
+        val trimmedName = newName.trim()
+
+        if (trimmedName.isBlank()) {
+            return PlaylistWriteResult.Error("Informe um nome para a playlist.")
+        }
+
+        val state = authState.value
+
+        if (state !is AuthUiState.LoggedIn) {
+            val updated = localSource.renamePlaylist(id, trimmedName)
+
+            return if (updated != null) {
+                publishLocalList()
+                PlaylistWriteResult.Success(updated)
+            } else {
+                PlaylistWriteResult.Error("Não foi possível renomear a playlist.")
+            }
+        }
+
+        val userId = state.user.id
+        val result = remoteSource.renamePlaylist(id, trimmedName)
+
+        return when {
+            !isCurrentAccount(userId) -> PlaylistWriteResult.Discarded
+
+            result is ApiResult.Success -> {
+                val playlist = applyCoverMirror(result.data, userId)
+                listFetchGeneration++
+
+                if (!patchListOnRename(playlist)) {
+                    fetchRemoteList(userId)
+                }
+
+                PlaylistWriteResult.Success(playlist)
+            }
+
+            else -> PlaylistWriteResult.Error(
+                writeErrorMessage(result, "Não foi possível renomear a playlist.")
+            )
+        }
+    }
+
+    suspend fun deletePlaylist(id: String): PlaylistWriteResult {
+        val state = authState.value
+
+        if (state !is AuthUiState.LoggedIn) {
+            // Exclusão local não existe (decisão C1); a interface só oferece
+            // a ação para playlists remotas.
+            return PlaylistWriteResult.Discarded
+        }
+
+        val userId = state.user.id
+        val result = remoteSource.deletePlaylist(id)
+
+        return when {
+            !isCurrentAccount(userId) -> PlaylistWriteResult.Discarded
+
+            result is ApiResult.Success -> {
+                // Remove o espelho de capa apenas desta conta: a chave é
+                // namespaced por "userId:playlistId".
+                coverStore.setCoverId(userId, id, null)
+                listFetchGeneration++
+
+                if (!patchListOnDelete(id)) {
+                    fetchRemoteList(userId)
+                }
+
+                resetDetail()
+
+                PlaylistWriteResult.Deleted
+            }
+
+            else -> PlaylistWriteResult.Error(
+                writeErrorMessage(result, "Não foi possível excluir a playlist.")
+            )
+        }
+    }
+
+    /**
+     * Escolha de capa. Sem operação remota (a C3 não altera a API):
+     * - Logado: grava no [PlaylistCoverStore] namespaced pela conta atual e
+     *   aplica o patch no item da lista, preservando o `coverUrl` remoto
+     *   como fallback (prioridade: espelho > coverUrl > padrão).
+     * - Deslogado: [LocalPlaylistSource], exatamente como antes.
+     *
+     * Retorna null quando a playlist não está na lista atual (mesma
+     * semântica do repositório local); no ramo logado o espelho continua
+     * gravado para a próxima carga.
+     */
+    fun updateCover(id: String, coverId: String?): Playlist? {
+        val state = authState.value
+
+        if (state !is AuthUiState.LoggedIn) {
+            return localSource.updateCover(id, coverId)
+        }
+
+        val userId = state.user.id
+        coverStore.setCoverId(userId, id, coverId)
+
+        val current = _listState.value as? PlaylistListUiState.Success ?: return null
+        val updated = current.playlists
+            .firstOrNull { it.id == id }
+            ?.copy(coverId = coverId)
+            ?: return null
+
+        _listState.value = PlaylistListUiState.Success(
+            current.playlists.map { if (it.id == id) updated else it }
+        )
+
+        return updated
+    }
 
     fun updateVisibility(id: String, isPublic: Boolean): Playlist? =
         localSource.updateVisibility(id, isPublic)
@@ -198,5 +361,84 @@ class PlaylistCoordinator(
             ?: return playlist
 
         return playlist.copy(coverId = mirroredCoverId)
+    }
+
+    /**
+     * Guard de escrita em voo: a requisição saiu para [userId] e o contexto
+     * atual (este coordinator e o fluxo de autenticação) continua sendo a
+     * mesma conta. Qualquer mudança (logout, troca de conta, startup ainda
+     * não resolvido) invalida o resultado.
+     */
+    private fun isCurrentAccount(userId: String): Boolean {
+        val state = authState.value
+
+        return currentUserId == userId &&
+            state is AuthUiState.LoggedIn &&
+            state.user.id == userId
+    }
+
+    /**
+     * Patch idempotente por id: insere quando ausente, substitui quando
+     * presente. Retorna false quando a lista não está em estado patchável
+     * (Idle/Loading/Error) — nesse caso quem chama deve recarregar em vez
+     * de deixar a UI presa num estado transitório.
+     */
+    private fun patchListOnCreate(playlist: Playlist): Boolean {
+        val playlists = when (val current = _listState.value) {
+            is PlaylistListUiState.Success -> current.playlists
+            PlaylistListUiState.Empty -> emptyList()
+            else -> return false
+        }
+
+        val updated = if (playlists.any { it.id == playlist.id }) {
+            playlists.map { if (it.id == playlist.id) playlist else it }
+        } else {
+            playlists + playlist
+        }
+
+        _listState.value = PlaylistListUiState.Success(updated)
+        return true
+    }
+
+    private fun patchListOnRename(playlist: Playlist): Boolean {
+        val current = _listState.value as? PlaylistListUiState.Success ?: return false
+
+        _listState.value = PlaylistListUiState.Success(
+            current.playlists.map { if (it.id == playlist.id) playlist else it }
+        )
+
+        return true
+    }
+
+    private fun patchListOnDelete(id: String): Boolean {
+        val current = _listState.value as? PlaylistListUiState.Success ?: return false
+
+        val updated = current.playlists.filterNot { it.id == id }
+
+        _listState.value = if (updated.isEmpty()) {
+            PlaylistListUiState.Empty
+        } else {
+            PlaylistListUiState.Success(updated)
+        }
+
+        return true
+    }
+
+    /**
+     * Mapeia falhas de escrita para mensagens ao usuário, reusando as
+     * convenções da leitura. [httpFallback] aparece quando a API não
+     * devolve mensagem no corpo do erro.
+     */
+    private fun writeErrorMessage(
+        result: ApiResult<*>,
+        httpFallback: String
+    ): String = when (result) {
+        is ApiResult.HttpError -> result.apiMessage ?: httpFallback
+        is ApiResult.NetworkError ->
+            "Sem conexão com a internet. Verifique sua conexão e tente novamente."
+        is ApiResult.Timeout -> "A conexão demorou demais. Tente novamente."
+        is ApiResult.InvalidResponse -> "Resposta inválida do servidor."
+        // Inalcançável: chamadores só consultam falhas (non-Success).
+        is ApiResult.Success -> httpFallback
     }
 }

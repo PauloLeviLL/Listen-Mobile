@@ -2,6 +2,7 @@ package com.paulolevill.listen.mobile.data.playlist
 
 import com.paulolevill.listen.mobile.data.auth.AuthUiState
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -10,6 +11,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
+/**
+ * Testes do coordinator no contexto local (deslogado), herdados da C1 e
+ * adaptados à C3: create/rename viraram suspend e retornam
+ * [PlaylistWriteResult]; a semântica local (trim, null para id
+ * desconhecido, defaults do modelo) é preservada.
+ */
 class PlaylistCoordinatorTest {
 
     private lateinit var source: FakeLocalPlaylistSource
@@ -33,18 +40,23 @@ class PlaylistCoordinatorTest {
     }
 
     @Test
-    fun getPlaylists_delegatesToLocalSource() {
+    fun getPlaylists_delegatesToLocalSource() = runTest {
         coordinator.createPlaylist("Primeira")
 
         val playlists = coordinator.getPlaylists()
 
         assertEquals(1, playlists.size)
-        assertEquals(1, source.getPlaylistsCalls)
+        // A criação local republica a lista pelo coordinator (C3) + a
+        // leitura explícita abaixo.
+        assertEquals(2, source.getPlaylistsCalls)
     }
 
     @Test
-    fun createPlaylist_delegatesAndPreservesLocalDefaults() {
-        val playlist = coordinator.createPlaylist("  Minha playlist  ")
+    fun createPlaylist_delegatesAndPreservesLocalDefaults() = runTest {
+        val result = coordinator.createPlaylist("  Minha playlist  ")
+
+        assertTrue(result is PlaylistWriteResult.Success)
+        val playlist = (result as PlaylistWriteResult.Success).playlist
 
         assertEquals("Minha playlist", playlist.name)
         assertEquals(1, source.createPlaylistCalls)
@@ -64,7 +76,7 @@ class PlaylistCoordinatorTest {
     }
 
     @Test
-    fun createPlaylist_accumulatesInList() {
+    fun createPlaylist_accumulatesInList() = runTest {
         coordinator.createPlaylist("Uma")
         coordinator.createPlaylist("Duas")
 
@@ -74,35 +86,46 @@ class PlaylistCoordinatorTest {
     }
 
     @Test
-    fun renamePlaylist_delegatesAndUpdatesName() {
-        val created = coordinator.createPlaylist("Original")
+    fun renamePlaylist_delegatesAndUpdatesName() = runTest {
+        val created = (coordinator.createPlaylist("Original")
+            as PlaylistWriteResult.Success).playlist
 
-        val renamed = coordinator.renamePlaylist(created.id, "  Novo nome  ")
+        val result = coordinator.renamePlaylist(created.id, "  Novo nome  ")
 
-        assertNotNull(renamed)
-        assertEquals("Novo nome", renamed!!.name)
+        assertTrue(result is PlaylistWriteResult.Success)
+        val renamed = (result as PlaylistWriteResult.Success).playlist
+
+        assertEquals("Novo nome", renamed.name)
         assertEquals(1, source.renamePlaylistCalls)
         assertEquals("Novo nome", coordinator.getPlaylists().single().name)
     }
 
     @Test
-    fun renamePlaylist_returnsNullForBlankName() {
-        val created = coordinator.createPlaylist("Original")
+    fun renamePlaylist_rejectsBlankNameWithoutChangingList() = runTest {
+        coordinator.createPlaylist("Original")
 
-        val renamed = coordinator.renamePlaylist(created.id, "   ")
+        val result = coordinator.renamePlaylist("fake-1", "   ")
 
-        assertNull(renamed)
+        assertTrue(result is PlaylistWriteResult.Error)
+        assertEquals(0, source.renamePlaylistCalls)
         assertEquals("Original", coordinator.getPlaylists().single().name)
     }
 
     @Test
-    fun renamePlaylist_returnsNullForUnknownId() {
-        assertNull(coordinator.renamePlaylist("inexistente", "Novo"))
+    fun renamePlaylist_returnsErrorForUnknownId() = runTest {
+        val result = coordinator.renamePlaylist("inexistente", "Novo")
+
+        assertTrue(result is PlaylistWriteResult.Error)
+        assertEquals(
+            "Não foi possível renomear a playlist.",
+            (result as PlaylistWriteResult.Error).message
+        )
     }
 
     @Test
-    fun updateCover_delegatesAndSetsCoverId() {
-        val created = coordinator.createPlaylist("Com capa")
+    fun updateCover_delegatesAndSetsCoverId() = runTest {
+        val created = (coordinator.createPlaylist("Com capa")
+            as PlaylistWriteResult.Success).playlist
 
         val withCover = coordinator.updateCover(created.id, "sunset")
         assertNotNull(withCover)
@@ -121,8 +144,9 @@ class PlaylistCoordinatorTest {
     }
 
     @Test
-    fun updateVisibility_delegatesAndSetsFlag() {
-        val created = coordinator.createPlaylist("Visível")
+    fun updateVisibility_delegatesAndSetsFlag() = runTest {
+        val created = (coordinator.createPlaylist("Visível")
+            as PlaylistWriteResult.Success).playlist
 
         val privatePlaylist = coordinator.updateVisibility(created.id, false)
         assertNotNull(privatePlaylist)

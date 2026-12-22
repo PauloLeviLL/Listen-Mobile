@@ -135,6 +135,7 @@ fun HomeScreen(
     onPlaylistVisibilityChange: (Boolean) -> Unit = {},
     onPlaylistShare: () -> Unit = {},
     onPlaylistAddTracks: () -> Unit = {},
+    onPlaylistDelete: () -> Unit = {},
     isAddingTracks: Boolean = false,
     onAddTracksBack: () -> Unit = {},
     playlistListState: PlaylistListUiState = PlaylistListUiState.Idle,
@@ -342,6 +343,7 @@ fun HomeScreen(
                                 onCoverChange = onPlaylistCoverChange,
                                 onShare = onPlaylistShare,
                                 onAddTracks = onPlaylistAddTracks,
+                                onDelete = onPlaylistDelete,
                                 detailState = playlistDetailState,
                                 onDetailRetry = onRetryPlaylistDetail,
                                 modifier = Modifier.weight(1f)

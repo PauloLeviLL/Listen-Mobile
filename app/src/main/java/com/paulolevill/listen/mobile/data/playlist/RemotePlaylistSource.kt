@@ -18,10 +18,20 @@ data class RemotePlaylistDetail(
  * Simétrica a [LocalPlaylistSource]: é a seam que permite testar o
  * [PlaylistCoordinator] na JVM com respostas determinísticas
  * (troca de conta, resposta atrasada, retry), sem rede.
+ *
+ * Leitura desde a C2; escrita (create/rename/delete) desde a C3. A
+ * exclusão local não tem equivalente remoto — é uma operação somente
+ * da conta autenticada (decisão C1: o repositório local não exclui).
  */
 interface RemotePlaylistSource {
 
     suspend fun getPlaylists(): ApiResult<List<Playlist>>
 
     suspend fun getPlaylistDetail(playlistId: String): ApiResult<RemotePlaylistDetail>
+
+    suspend fun createPlaylist(name: String): ApiResult<Playlist>
+
+    suspend fun renamePlaylist(id: String, newName: String): ApiResult<Playlist>
+
+    suspend fun deletePlaylist(id: String): ApiResult<Unit>
 }

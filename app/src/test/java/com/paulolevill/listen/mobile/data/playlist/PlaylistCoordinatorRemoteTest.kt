@@ -6,6 +6,7 @@ import com.paulolevill.listen.mobile.data.remote.dto.UserProfileResponse
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -288,6 +289,485 @@ class PlaylistCoordinatorRemoteTest {
         // A playlist local permanece no armazenamento local (preservada
         // como fonte da migração — nenhuma exclusão foi feita).
         assertEquals(1, localSource.getPlaylists().size)
+    }
+
+    // -------------------------------------------------------------------------
+    // Escritas (C3)
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun createLoggedIn_callsRemoteOnly_andPatchesList() = runTest {
+        remoteSource.playlistsResult = ApiResult.Success(listOf(remotePlaylist("p1")))
+        authState.value = AuthUiState.LoggedIn(user("u1"))
+        coordinator.onAuthStateChanged(AuthUiState.LoggedIn(user("u1")))
+
+        remoteSource.createResult = ApiResult.Success(remotePlaylist("p2"))
+
+        val result = coordinator.createPlaylist("Nova")
+
+        assertTrue(result is PlaylistWriteResult.Success)
+        assertEquals("p2", (result as PlaylistWriteResult.Success).playlist.id)
+        assertEquals(listOf("p1", "p2"), successIds(coordinator.listState.value))
+        assertEquals("Nova", remoteSource.lastCreateName)
+        assertEquals(1, remoteSource.createPlaylistCalls)
+
+        // A criação remota nunca toca o armazenamento local.
+        assertEquals(0, localSource.createPlaylistCalls)
+    }
+
+    @Test
+    fun createLoggedOut_usesLocalOnly() = runTest {
+        val result = coordinator.createPlaylist("Local")
+
+        assertTrue(result is PlaylistWriteResult.Success)
+        assertEquals("fake-1", (result as PlaylistWriteResult.Success).playlist.id)
+        assertEquals(1, localSource.createPlaylistCalls)
+        assertEquals(0, remoteSource.createPlaylistCalls)
+
+        val state = coordinator.listState.value as PlaylistListUiState.Success
+        assertEquals(listOf("fake-1"), state.playlists.map { it.id })
+    }
+
+    @Test
+    fun createBlankName_doesNotCallRemoteNorLocal() = runTest {
+        authState.value = AuthUiState.LoggedIn(user("u1"))
+        coordinator.onAuthStateChanged(AuthUiState.LoggedIn(user("u1")))
+
+        val result = coordinator.createPlaylist("   ")
+
+        assertTrue(result is PlaylistWriteResult.Error)
+        assertEquals(0, remoteSource.createPlaylistCalls)
+        assertEquals(0, localSource.createPlaylistCalls)
+    }
+
+    @Test
+    fun create_httpError_prefersApiMessage_andKeepsList() = runTest {
+        remoteSource.playlistsResult = ApiResult.Success(listOf(remotePlaylist("p1")))
+        authState.value = AuthUiState.LoggedIn(user("u1"))
+        coordinator.onAuthStateChanged(AuthUiState.LoggedIn(user("u1")))
+
+        remoteSource.createResult = ApiResult.HttpError(
+            code = 400,
+            message = "HTTP 400",
+            apiMessage = "Nome inválido."
+        )
+
+        val result = coordinator.createPlaylist("Nova")
+
+        assertTrue(result is PlaylistWriteResult.Error)
+        assertEquals("Nome inválido.", (result as PlaylistWriteResult.Error).message)
+        assertEquals(listOf("p1"), successIds(coordinator.listState.value))
+        assertEquals(0, localSource.createPlaylistCalls)
+    }
+
+    @Test
+    fun create_httpErrorWithoutApiMessage_usesOperationFallback() = runTest {
+        authState.value = AuthUiState.LoggedIn(user("u1"))
+        coordinator.onAuthStateChanged(AuthUiState.LoggedIn(user("u1")))
+
+        remoteSource.createResult = ApiResult.HttpError(500, null)
+
+        val result = coordinator.createPlaylist("Nova")
+
+        assertEquals(
+            "Não foi possível criar a playlist.",
+            (result as PlaylistWriteResult.Error).message
+        )
+    }
+
+    @Test
+    fun create_networkError_returnsConnectionMessage() = runTest {
+        authState.value = AuthUiState.LoggedIn(user("u1"))
+        coordinator.onAuthStateChanged(AuthUiState.LoggedIn(user("u1")))
+
+        remoteSource.createResult = ApiResult.NetworkError(null)
+
+        val result = coordinator.createPlaylist("Nova")
+
+        assertEquals(
+            "Sem conexão com a internet. Verifique sua conexão e tente novamente.",
+            (result as PlaylistWriteResult.Error).message
+        )
+    }
+
+    @Test
+    fun create_timeout_returnsTimeoutMessage() = runTest {
+        authState.value = AuthUiState.LoggedIn(user("u1"))
+        coordinator.onAuthStateChanged(AuthUiState.LoggedIn(user("u1")))
+
+        remoteSource.createResult = ApiResult.Timeout(null)
+
+        val result = coordinator.createPlaylist("Nova")
+
+        assertEquals(
+            "A conexão demorou demais. Tente novamente.",
+            (result as PlaylistWriteResult.Error).message
+        )
+    }
+
+    @Test
+    fun create_accountSwitchDuringRequest_isDiscarded() = runTest {
+        remoteSource.playlistsResult = ApiResult.Success(listOf(remotePlaylist("rA")))
+        authState.value = AuthUiState.LoggedIn(user("a"))
+        coordinator.onAuthStateChanged(AuthUiState.LoggedIn(user("a")))
+
+        // Criação em voo para a conta A.
+        val gate = CompletableDeferred<Unit>()
+        remoteSource.createGate = gate
+        remoteSource.createResult = ApiResult.Success(remotePlaylist("rNew"))
+
+        val deferred = async(start = CoroutineStart.UNDISPATCHED) {
+            coordinator.createPlaylist("Nova")
+        }
+
+        // Troca para a conta B enquanto a criação está em voo.
+        remoteSource.playlistsResult = ApiResult.Success(listOf(remotePlaylist("rB")))
+        coordinator.onAuthStateChanged(AuthUiState.LoggedIn(user("b")))
+        assertEquals(listOf("rB"), successIds(coordinator.listState.value))
+
+        gate.complete(Unit)
+
+        // O resultado da conta A é descartado; a lista da conta B permanece.
+        assertTrue(deferred.await() is PlaylistWriteResult.Discarded)
+        assertEquals(listOf("rB"), successIds(coordinator.listState.value))
+    }
+
+    @Test
+    fun create_logoutDuringRequest_isDiscarded() = runTest {
+        remoteSource.playlistsResult = ApiResult.Success(listOf(remotePlaylist("rA")))
+        authState.value = AuthUiState.LoggedIn(user("a"))
+        coordinator.onAuthStateChanged(AuthUiState.LoggedIn(user("a")))
+
+        val gate = CompletableDeferred<Unit>()
+        remoteSource.createGate = gate
+        remoteSource.createResult = ApiResult.Success(remotePlaylist("rNew"))
+
+        val deferred = async(start = CoroutineStart.UNDISPATCHED) {
+            coordinator.createPlaylist("Nova")
+        }
+
+        coordinator.onAuthStateChanged(AuthUiState.LoggedOut)
+
+        gate.complete(Unit)
+
+        assertTrue(deferred.await() is PlaylistWriteResult.Discarded)
+        // A lista volta ao contexto local (vazio neste teste).
+        assertEquals(PlaylistListUiState.Empty, coordinator.listState.value)
+    }
+
+    @Test
+    fun createDuringFetch_invalidatesStaleFetch_andConverges() = runTest {
+        remoteSource.playlistsResult = ApiResult.Success(listOf(remotePlaylist("p1")))
+        val fetchGate = CompletableDeferred<Unit>()
+        remoteSource.playlistsGate = fetchGate
+        authState.value = AuthUiState.LoggedIn(user("u1"))
+
+        val fetchJob = launch(start = CoroutineStart.UNDISPATCHED) {
+            coordinator.onAuthStateChanged(AuthUiState.LoggedIn(user("u1")))
+        }
+        assertEquals(PlaylistListUiState.Loading, coordinator.listState.value)
+
+        // A criação conclui enquanto a busca está em voo: não há lista
+        // patchável (Loading), então o coordinator recarrega.
+        remoteSource.createResult = ApiResult.Success(remotePlaylist("p2"))
+        remoteSource.playlistsGate = null
+        remoteSource.playlistsResult = ApiResult.Success(
+            listOf(remotePlaylist("p1"), remotePlaylist("p2"))
+        )
+
+        val result = coordinator.createPlaylist("Nova")
+
+        assertTrue(result is PlaylistWriteResult.Success)
+
+        fetchGate.complete(Unit)
+        fetchJob.join()
+
+        // A busca antiga (geração invalidada pela escrita) não publica; a
+        // recarga traz a playlist criada.
+        assertEquals(listOf("p1", "p2"), successIds(coordinator.listState.value))
+    }
+
+    @Test
+    fun renameLoggedIn_sendsTrimmedName_andPatchesList() = runTest {
+        remoteSource.playlistsResult = ApiResult.Success(
+            listOf(remotePlaylist("p1"), remotePlaylist("p2"))
+        )
+        authState.value = AuthUiState.LoggedIn(user("u1"))
+        coordinator.onAuthStateChanged(AuthUiState.LoggedIn(user("u1")))
+
+        remoteSource.renameResult = ApiResult.Success(
+            Playlist(id = "p1", name = "Novo nome", createdAt = 0L, isRemote = true)
+        )
+
+        val result = coordinator.renamePlaylist("p1", "  Novo nome  ")
+
+        assertTrue(result is PlaylistWriteResult.Success)
+        assertEquals("Novo nome", (result as PlaylistWriteResult.Success).playlist.name)
+        assertEquals("p1", remoteSource.lastRenameId)
+        assertEquals("Novo nome", remoteSource.lastRenameName)
+        assertEquals(1, remoteSource.renamePlaylistCalls)
+        assertEquals(0, localSource.renamePlaylistCalls)
+
+        val state = coordinator.listState.value as PlaylistListUiState.Success
+        assertEquals("Novo nome", state.playlists.first { it.id == "p1" }.name)
+        assertEquals("Playlist p2", state.playlists.first { it.id == "p2" }.name)
+    }
+
+    @Test
+    fun renameLoggedIn_appliesCoverMirrorToRenamedItem() = runTest {
+        coverStore.setCoverId("u1", "p1", "sunset")
+        remoteSource.playlistsResult = ApiResult.Success(listOf(remotePlaylist("p1")))
+        authState.value = AuthUiState.LoggedIn(user("u1"))
+        coordinator.onAuthStateChanged(AuthUiState.LoggedIn(user("u1")))
+
+        remoteSource.renameResult = ApiResult.Success(
+            Playlist(id = "p1", name = "Novo nome", createdAt = 0L, isRemote = true)
+        )
+
+        val result = coordinator.renamePlaylist("p1", "Novo nome")
+
+        assertEquals(
+            "sunset",
+            (result as PlaylistWriteResult.Success).playlist.coverId
+        )
+    }
+
+    @Test
+    fun renameBlankName_doesNotCallRemote() = runTest {
+        authState.value = AuthUiState.LoggedIn(user("u1"))
+        coordinator.onAuthStateChanged(AuthUiState.LoggedIn(user("u1")))
+
+        val result = coordinator.renamePlaylist("p1", "   ")
+
+        assertTrue(result is PlaylistWriteResult.Error)
+        assertEquals(0, remoteSource.renamePlaylistCalls)
+    }
+
+    @Test
+    fun rename_httpError_keepsListUnchanged() = runTest {
+        remoteSource.playlistsResult = ApiResult.Success(listOf(remotePlaylist("p1")))
+        authState.value = AuthUiState.LoggedIn(user("u1"))
+        coordinator.onAuthStateChanged(AuthUiState.LoggedIn(user("u1")))
+
+        remoteSource.renameResult = ApiResult.HttpError(
+            code = 404,
+            message = "HTTP 404",
+            apiMessage = "Playlist não encontrada."
+        )
+
+        val result = coordinator.renamePlaylist("p1", "Novo")
+
+        assertEquals(
+            "Playlist não encontrada.",
+            (result as PlaylistWriteResult.Error).message
+        )
+        assertEquals(listOf("p1"), successIds(coordinator.listState.value))
+    }
+
+    @Test
+    fun rename_accountSwitchDuringRequest_isDiscarded() = runTest {
+        remoteSource.playlistsResult = ApiResult.Success(listOf(remotePlaylist("rA")))
+        authState.value = AuthUiState.LoggedIn(user("a"))
+        coordinator.onAuthStateChanged(AuthUiState.LoggedIn(user("a")))
+
+        val gate = CompletableDeferred<Unit>()
+        remoteSource.renameGate = gate
+        remoteSource.renameResult = ApiResult.Success(
+            Playlist(id = "rA", name = "Renomeada", createdAt = 0L, isRemote = true)
+        )
+
+        val deferred = async(start = CoroutineStart.UNDISPATCHED) {
+            coordinator.renamePlaylist("rA", "Renomeada")
+        }
+
+        remoteSource.playlistsResult = ApiResult.Success(listOf(remotePlaylist("rB")))
+        coordinator.onAuthStateChanged(AuthUiState.LoggedIn(user("b")))
+
+        gate.complete(Unit)
+
+        assertTrue(deferred.await() is PlaylistWriteResult.Discarded)
+        assertEquals(listOf("rB"), successIds(coordinator.listState.value))
+    }
+
+    @Test
+    fun renameLoggedOut_usesLocalOnly() = runTest {
+        localSource.createPlaylist("Local")
+
+        val result = coordinator.renamePlaylist("fake-1", "Novo nome")
+
+        assertTrue(result is PlaylistWriteResult.Success)
+        assertEquals("Novo nome", (result as PlaylistWriteResult.Success).playlist.name)
+        assertEquals(1, localSource.renamePlaylistCalls)
+        assertEquals(0, remoteSource.renamePlaylistCalls)
+
+        val state = coordinator.listState.value as PlaylistListUiState.Success
+        assertEquals("Novo nome", state.playlists.single().name)
+    }
+
+    @Test
+    fun deleteLoggedIn_removesFromList_cleansCoverOnlyForThatUser_resetsDetail() = runTest {
+        remoteSource.playlistsResult = ApiResult.Success(
+            listOf(remotePlaylist("p1"), remotePlaylist("p2"))
+        )
+        remoteSource.detailResult = ApiResult.Success(
+            RemotePlaylistDetail(
+                playlist = remotePlaylist("p1"),
+                tracks = listOf(track("v1"))
+            )
+        )
+        authState.value = AuthUiState.LoggedIn(user("u1"))
+        coordinator.onAuthStateChanged(AuthUiState.LoggedIn(user("u1")))
+        coordinator.loadDetail("p1")
+        assertTrue(coordinator.detailState.value is PlaylistDetailUiState.Success)
+
+        // Espelhos de duas contas sobre a mesma playlist.
+        coverStore.setCoverId("u1", "p1", "sunset")
+        coverStore.setCoverId("u2", "p1", "ocean")
+
+        val result = coordinator.deletePlaylist("p1")
+
+        assertTrue(result is PlaylistWriteResult.Deleted)
+        assertEquals("p1", remoteSource.lastDeleteId)
+        assertEquals(1, remoteSource.deletePlaylistCalls)
+
+        assertEquals(listOf("p2"), successIds(coordinator.listState.value))
+        assertEquals(PlaylistDetailUiState.Idle, coordinator.detailState.value)
+
+        // A capa foi removida apenas da conta atual.
+        assertNull(coverStore.getCoverId("u1", "p1"))
+        assertEquals("ocean", coverStore.getCoverId("u2", "p1"))
+    }
+
+    @Test
+    fun deleteLastPlaylist_transitionsToEmpty() = runTest {
+        remoteSource.playlistsResult = ApiResult.Success(listOf(remotePlaylist("p1")))
+        authState.value = AuthUiState.LoggedIn(user("u1"))
+        coordinator.onAuthStateChanged(AuthUiState.LoggedIn(user("u1")))
+
+        val result = coordinator.deletePlaylist("p1")
+
+        assertTrue(result is PlaylistWriteResult.Deleted)
+        assertEquals(PlaylistListUiState.Empty, coordinator.listState.value)
+    }
+
+    @Test
+    fun delete_httpError_keepsListAndCover() = runTest {
+        remoteSource.playlistsResult = ApiResult.Success(listOf(remotePlaylist("p1")))
+        coverStore.setCoverId("u1", "p1", "sunset")
+        authState.value = AuthUiState.LoggedIn(user("u1"))
+        coordinator.onAuthStateChanged(AuthUiState.LoggedIn(user("u1")))
+
+        remoteSource.deleteResult = ApiResult.HttpError(
+            code = 404,
+            message = "HTTP 404",
+            apiMessage = "Playlist não encontrada."
+        )
+
+        val result = coordinator.deletePlaylist("p1")
+
+        assertEquals(
+            "Playlist não encontrada.",
+            (result as PlaylistWriteResult.Error).message
+        )
+        assertEquals(listOf("p1"), successIds(coordinator.listState.value))
+        assertEquals("sunset", coverStore.getCoverId("u1", "p1"))
+    }
+
+    @Test
+    fun delete_accountSwitchDuringRequest_isDiscarded() = runTest {
+        remoteSource.playlistsResult = ApiResult.Success(listOf(remotePlaylist("rA")))
+        coverStore.setCoverId("a", "rA", "sunset")
+        authState.value = AuthUiState.LoggedIn(user("a"))
+        coordinator.onAuthStateChanged(AuthUiState.LoggedIn(user("a")))
+
+        val gate = CompletableDeferred<Unit>()
+        remoteSource.deleteGate = gate
+
+        val deferred = async(start = CoroutineStart.UNDISPATCHED) {
+            coordinator.deletePlaylist("rA")
+        }
+
+        remoteSource.playlistsResult = ApiResult.Success(listOf(remotePlaylist("rB")))
+        coordinator.onAuthStateChanged(AuthUiState.LoggedIn(user("b")))
+
+        gate.complete(Unit)
+
+        assertTrue(deferred.await() is PlaylistWriteResult.Discarded)
+        assertEquals(listOf("rB"), successIds(coordinator.listState.value))
+        // O espelho da conta A não foi tocado pela operação descartada.
+        assertEquals("sunset", coverStore.getCoverId("a", "rA"))
+    }
+
+    @Test
+    fun deleteLoggedOut_isDiscarded() = runTest {
+        val result = coordinator.deletePlaylist("fake-1")
+
+        assertTrue(result is PlaylistWriteResult.Discarded)
+        assertEquals(0, remoteSource.deletePlaylistCalls)
+    }
+
+    @Test
+    fun coverLoggedIn_writesMirrorAndPatchesList_preservingCoverUrl() = runTest {
+        remoteSource.playlistsResult = ApiResult.Success(
+            listOf(remotePlaylist("p1", coverUrl = "https://img/p1.jpg"))
+        )
+        authState.value = AuthUiState.LoggedIn(user("u1"))
+        coordinator.onAuthStateChanged(AuthUiState.LoggedIn(user("u1")))
+
+        val updated = coordinator.updateCover("p1", "sunset")
+
+        assertEquals("sunset", updated?.coverId)
+        assertEquals("sunset", coverStore.getCoverId("u1", "p1"))
+        assertEquals(0, localSource.updateCoverCalls)
+
+        val item = (coordinator.listState.value as PlaylistListUiState.Success)
+            .playlists.single()
+        assertEquals("sunset", item.coverId)
+        // O coverUrl remoto permanece como fallback.
+        assertEquals("https://img/p1.jpg", item.coverUrl)
+    }
+
+    @Test
+    fun coverLoggedIn_defaultChoiceClearsMirror_keepsCoverUrlFallback() = runTest {
+        coverStore.setCoverId("u1", "p1", "sunset")
+        remoteSource.playlistsResult = ApiResult.Success(
+            listOf(remotePlaylist("p1", coverUrl = "https://img/p1.jpg"))
+        )
+        authState.value = AuthUiState.LoggedIn(user("u1"))
+        coordinator.onAuthStateChanged(AuthUiState.LoggedIn(user("u1")))
+
+        val updated = coordinator.updateCover("p1", null)
+
+        assertNull(updated?.coverId)
+        assertNull(coverStore.getCoverId("u1", "p1"))
+
+        val item = (coordinator.listState.value as PlaylistListUiState.Success)
+            .playlists.single()
+        assertNull(item.coverId)
+        assertEquals("https://img/p1.jpg", item.coverUrl)
+    }
+
+    @Test
+    fun coverLoggedIn_doesNotAffectOtherAccountsMirror() = runTest {
+        coverStore.setCoverId("u2", "p1", "ocean")
+        remoteSource.playlistsResult = ApiResult.Success(listOf(remotePlaylist("p1")))
+        authState.value = AuthUiState.LoggedIn(user("u1"))
+        coordinator.onAuthStateChanged(AuthUiState.LoggedIn(user("u1")))
+
+        coordinator.updateCover("p1", "sunset")
+
+        assertEquals("ocean", coverStore.getCoverId("u2", "p1"))
+        assertEquals("sunset", coverStore.getCoverId("u1", "p1"))
+    }
+
+    @Test
+    fun coverLoggedOut_usesLocalSource() = runTest {
+        localSource.createPlaylist("Local")
+
+        val updated = coordinator.updateCover("fake-1", "sunset")
+
+        assertEquals("sunset", updated?.coverId)
+        assertEquals(1, localSource.updateCoverCalls)
     }
 
     private fun user(id: String) = UserProfileResponse(

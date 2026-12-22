@@ -3,6 +3,8 @@ package com.paulolevill.listen.mobile.data.playlist
 import com.paulolevill.listen.mobile.data.remote.ApiClient
 import com.paulolevill.listen.mobile.data.remote.ApiResult
 import com.paulolevill.listen.mobile.data.remote.ListenApi
+import com.paulolevill.listen.mobile.data.remote.dto.CreatePlaylistRequest
+import com.paulolevill.listen.mobile.data.remote.dto.UpdatePlaylistRequest
 
 /**
  * Implementação de [RemotePlaylistSource] sobre o [ListenApi] existente.
@@ -12,8 +14,11 @@ import com.paulolevill.listen.mobile.data.remote.ListenApi
  * Retrofit/OkHttp/auth é duplicada aqui. Erros HTTP, falhas de rede,
  * timeout e respostas inválidas fluem pelo ApiResult padrão do projeto.
  *
- * Operações de escrita (create/rename/delete/visibilidade/faixas) não
- * pertencem a esta fase (C2 = somente leitura).
+ * Escrita (C3): create/rename/delete usam os endpoints já declarados no
+ * ListenApi. O rename envia apenas o nome ([UpdatePlaylistRequest] omite
+ * os campos nulos, preservando descrição e visibilidade no servidor);
+ * visibilidade e faixas permanecem fora do escopo. O trim do nome segue
+ * a semântica do repositório local.
  */
 class RemotePlaylistRepository(
     private val api: ListenApi
@@ -31,6 +36,23 @@ class RemotePlaylistRepository(
                 tracks = detail.tracks
             )
         }
+
+    override suspend fun createPlaylist(name: String): ApiResult<Playlist> =
+        mapResult(ApiClient.safeApiCall {
+            api.createPlaylist(CreatePlaylistRequest(name = name.trim()))
+        }) { summary ->
+            PlaylistMapper.toPlaylist(summary)
+        }
+
+    override suspend fun renamePlaylist(id: String, newName: String): ApiResult<Playlist> =
+        mapResult(ApiClient.safeApiCall {
+            api.updatePlaylist(id, UpdatePlaylistRequest(name = newName.trim()))
+        }) { summary ->
+            PlaylistMapper.toPlaylist(summary)
+        }
+
+    override suspend fun deletePlaylist(id: String): ApiResult<Unit> =
+        ApiClient.safeApiCall { api.deletePlaylist(id) }
 
     private fun <T, R> mapResult(
         result: ApiResult<T>,
