@@ -146,6 +146,58 @@ class AlbumLoaderTest {
             override suspend fun getTrending(): List<com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack> {
                 throw CancellationException("cancelled tracklist")
             }
+
+            override suspend fun getPlaylists(): List<com.paulolevill.listen.mobile.data.remote.dto.PlaylistSummaryResponse> {
+                throw CancellationException("cancelled tracklist")
+            }
+
+            override suspend fun createPlaylist(request: com.paulolevill.listen.mobile.data.remote.dto.CreatePlaylistRequest): com.paulolevill.listen.mobile.data.remote.dto.PlaylistSummaryResponse {
+                throw CancellationException("cancelled tracklist")
+            }
+
+            override suspend fun getPlaylist(id: String): com.paulolevill.listen.mobile.data.remote.dto.PlaylistDetailResponse {
+                throw CancellationException("cancelled tracklist")
+            }
+
+            override suspend fun updatePlaylist(id: String, request: com.paulolevill.listen.mobile.data.remote.dto.UpdatePlaylistRequest): com.paulolevill.listen.mobile.data.remote.dto.PlaylistSummaryResponse {
+                throw CancellationException("cancelled tracklist")
+            }
+
+            override suspend fun deletePlaylist(id: String) {
+                throw CancellationException("cancelled tracklist")
+            }
+
+            override suspend fun addPlaylistTrack(id: String, track: com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack): com.paulolevill.listen.mobile.data.remote.dto.PlaylistTrackAddResponse {
+                throw CancellationException("cancelled tracklist")
+            }
+
+            override suspend fun reorderPlaylistTracks(id: String, request: com.paulolevill.listen.mobile.data.remote.dto.ReorderPlaylistTracksRequest) {
+                throw CancellationException("cancelled tracklist")
+            }
+
+            override suspend fun removePlaylistTrack(id: String, provider: String, externalId: String) {
+                throw CancellationException("cancelled tracklist")
+            }
+
+            override suspend fun getPublicPlaylists(username: String, offset: Int?, limit: Int?): com.paulolevill.listen.mobile.data.remote.dto.PublicPlaylistPageResponse {
+                throw CancellationException("cancelled tracklist")
+            }
+
+            override suspend fun register(request: com.paulolevill.listen.mobile.data.remote.dto.RegisterRequest): com.paulolevill.listen.mobile.data.remote.dto.AuthResponse {
+                throw CancellationException("cancelled tracklist")
+            }
+
+            override suspend fun login(request: com.paulolevill.listen.mobile.data.remote.dto.LoginRequest): com.paulolevill.listen.mobile.data.remote.dto.AuthResponse {
+                throw CancellationException("cancelled tracklist")
+            }
+
+            override suspend fun loginWithGoogle(request: com.paulolevill.listen.mobile.data.remote.dto.GoogleLoginRequest): com.paulolevill.listen.mobile.data.remote.dto.AuthResponse {
+                throw CancellationException("cancelled tracklist")
+            }
+
+            override suspend fun getMe(): com.paulolevill.listen.mobile.data.remote.dto.UserProfileResponse {
+                throw CancellationException("cancelled tracklist")
+            }
         }
 
         val repository = CatalogAlbumRepository(cancellingApi)

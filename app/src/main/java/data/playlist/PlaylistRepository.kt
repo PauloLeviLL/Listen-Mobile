@@ -11,7 +11,14 @@ data class Playlist(
     val name: String,
     val createdAt: Long,
     val coverId: String? = null,
-    val isPublic: Boolean = true
+    val isPublic: Boolean = true,
+    // Campos usados pela integração remota (Etapa 7, Fase A).
+    // Não são persistidos pelo PlaylistRepository local.
+    val description: String? = null,
+    val trackCount: Int = 0,
+    val coverUrl: String? = null,
+    val updatedAtUtc: Long? = null,
+    val isRemote: Boolean = false
 )
 
 class PlaylistRepository(context: Context) {

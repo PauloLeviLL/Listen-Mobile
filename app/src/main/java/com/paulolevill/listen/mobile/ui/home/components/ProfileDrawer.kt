@@ -35,6 +35,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Login
+import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -50,6 +53,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.paulolevill.listen.mobile.data.remote.dto.UserProfileResponse
+import com.paulolevill.listen.mobile.ui.components.UserAvatar
+import com.paulolevill.listen.mobile.ui.components.profileDisplayName
 
 private val DrawerBackground = Color(0xFF1A1A1C)
 private val DrawerSurface = Color(0xFF262629)
@@ -68,7 +74,10 @@ fun ProfileDrawer(
     visible: Boolean,
     onDismiss: () -> Unit,
     onRecentesClick: () -> Unit,
-    userName: String = "Paulo Levi",
+    authUser: UserProfileResponse? = null,
+    onLoginClick: () -> Unit = {},
+    onRegisterClick: () -> Unit = {},
+    onLogoutClick: () -> Unit = {},
     friends: List<DrawerFriendItem> = emptyList(),
     onProfileClick: () -> Unit = {},
     onSettingsClick: () -> Unit = {},
@@ -135,54 +144,109 @@ fun ProfileDrawer(
                     .verticalScroll(rememberScrollState())
                     .padding(top = 18.dp, bottom = 28.dp)
             ) {
-                // Perfil do usuário (sem alternância de múltiplas contas)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClick = onProfileClick)
-                        .padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
+                if (authUser != null) {
+                    // Conta conectada: identidade real da sessão.
+                    Row(
                         modifier = Modifier
-                            .size(50.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF3A3A40)),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(onClick = onProfileClick)
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = userName.firstOrNull()?.uppercase() ?: "P",
-                            color = Color.White,
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.Bold
+                        UserAvatar(
+                            user = authUser,
+                            size = 50.dp,
+                            background = Color(0xFF3A3A40),
+                            initialFontSize = 19.sp,
+                            contentDescription = "Avatar do usuário"
                         )
+
+                        Spacer(modifier = Modifier.width(14.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = profileDisplayName(authUser),
+                                color = Color.White,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+
+                            Text(
+                                text = authUser.username
+                                    .takeIf { it.isNotBlank() }
+                                    ?.let { "@$it" }
+                                    ?: "Ver perfil",
+                                color = DrawerMuted,
+                                fontSize = 13.sp
+                            )
+                        }
                     }
-
-                    Spacer(modifier = Modifier.width(14.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = userName,
-                            color = Color.White,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                } else {
+                    // Sem conta conectada: identidade neutra, sem dados fictícios.
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp)
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        UserAvatar(
+                            user = null,
+                            size = 50.dp,
+                            background = Color(0xFF3A3A40),
+                            iconTint = DrawerMuted,
+                            iconSize = 23.dp,
+                            contentDescription = null
                         )
 
-                        Text(
-                            text = "Ver perfil",
-                            color = DrawerMuted,
-                            fontSize = 13.sp
-                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Sua conta",
+                                color = Color.White,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+
+                            Text(
+                                text = "Entre ou crie uma conta",
+                                color = DrawerMuted,
+                                fontSize = 13.sp
+                            )
+                        }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
                 HorizontalDivider(color = DrawerBorder, thickness = 1.dp)
                 Spacer(modifier = Modifier.height(10.dp))
+
+                if (authUser == null) {
+                    DrawerMenuRow(
+                        icon = Icons.Default.Login,
+                        title = "Entrar",
+                        onClick = {
+                            onDismiss()
+                            onLoginClick()
+                        }
+                    )
+
+                    DrawerMenuRow(
+                        icon = Icons.Default.PersonAdd,
+                        title = "Criar conta",
+                        onClick = {
+                            onDismiss()
+                            onRegisterClick()
+                        }
+                    )
+                }
 
                 DrawerMenuRow(
                     icon = Icons.Default.History,
@@ -198,6 +262,17 @@ fun ProfileDrawer(
                     title = "Configurações",
                     onClick = onSettingsClick
                 )
+
+                if (authUser != null) {
+                    DrawerMenuRow(
+                        icon = Icons.Default.Logout,
+                        title = "Sair",
+                        onClick = {
+                            onDismiss()
+                            onLogoutClick()
+                        }
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(18.dp))
 

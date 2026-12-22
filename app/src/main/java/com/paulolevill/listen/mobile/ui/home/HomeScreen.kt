@@ -30,10 +30,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import android.widget.Toast
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -47,9 +51,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.paulolevill.listen.mobile.data.auth.AuthEvent
+import com.paulolevill.listen.mobile.data.auth.AuthSession
+import com.paulolevill.listen.mobile.data.auth.AuthUiState
 import com.paulolevill.listen.mobile.data.playlist.Playlist
 import com.paulolevill.listen.mobile.data.remote.CatalogHomeRepository
 import com.paulolevill.listen.mobile.data.remote.CatalogSearchRepository
@@ -61,6 +69,8 @@ import com.paulolevill.listen.mobile.data.remote.dto.ArtistCardDto
 import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
 import com.paulolevill.listen.mobile.ui.album.AlbumScreen
 import com.paulolevill.listen.mobile.ui.artist.ArtistScreen
+import com.paulolevill.listen.mobile.ui.auth.AuthMode
+import com.paulolevill.listen.mobile.ui.auth.AuthScreen
 import com.paulolevill.listen.mobile.ui.home.components.BottomNavigationBar
 import com.paulolevill.listen.mobile.ui.home.components.BottomNavigationItemUi
 import com.paulolevill.listen.mobile.ui.home.components.CategoryFilters
@@ -195,6 +205,36 @@ fun HomeScreen(
         mutableStateOf(false)
     }
 
+    // Fonte única de verdade da autenticação: observada reativamente.
+    val authState by AuthSession.state.collectAsState()
+    val authUser = (authState as? AuthUiState.LoggedIn)?.user
+
+    var authScreenVisible by remember {
+        mutableStateOf(false)
+    }
+    var authMode by remember {
+        mutableStateOf(AuthMode.Login)
+    }
+    var showLogoutConfirm by remember {
+        mutableStateOf(false)
+    }
+
+    val context = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        AuthSession.events.collect { event ->
+            when (event) {
+                AuthEvent.SessionExpired -> Toast
+                    .makeText(
+                        context,
+                        "Sua sessão expirou. Entre novamente.",
+                        Toast.LENGTH_SHORT
+                    )
+                    .show()
+            }
+        }
+    }
+
     BackHandler(enabled = isProfileDrawerOpen) {
         isProfileDrawerOpen = false
     }
@@ -235,6 +275,14 @@ fun HomeScreen(
                 },
                 modifier = Modifier.fillMaxSize()
             )
+        } else if (authScreenVisible) {
+            AuthScreen(
+                mode = authMode,
+                onBack = { authScreenVisible = false },
+                onModeChange = { authMode = it },
+                onAuthenticated = { authScreenVisible = false },
+                modifier = Modifier.fillMaxSize()
+            )
         } else {
             val imeInsets = WindowInsets.ime
             val isAddTracksActive = isAddingTracks && selectedPlaylist != null
@@ -268,6 +316,9 @@ fun HomeScreen(
                                 onReduceMotionChange = onReduceMotionChange,
                                 onBack = {
                                     onSettingsClose()
+                                },
+                                onSignOut = {
+                                    showLogoutConfirm = true
                                 },
                                 modifier = Modifier.weight(1f)
                             )
@@ -346,6 +397,7 @@ fun HomeScreen(
                                     ProfileScreen(
                                         playlists = playlists,
                                         onPlaylistClick = onPlaylistClick,
+                                        authUser = authUser,
                                         onEditClick = onProfileEditClick,
                                         onSettingsClick = onProfileSettingsClick,
                                         onBack = onProfileBack,
@@ -673,6 +725,18 @@ fun HomeScreen(
                 isProfileDrawerOpen = false
                 onHistoryClick()
             },
+            authUser = authUser,
+            onLoginClick = {
+                authMode = AuthMode.Login
+                authScreenVisible = true
+            },
+            onRegisterClick = {
+                authMode = AuthMode.Register
+                authScreenVisible = true
+            },
+            onLogoutClick = {
+                showLogoutConfirm = true
+            },
             onProfileClick = {
                 isProfileDrawerOpen = false
                 onProfileOpen()
@@ -683,6 +747,53 @@ fun HomeScreen(
             },
             reduceMotion = reduceMotion
         )
+
+        if (showLogoutConfirm) {
+            AlertDialog(
+                onDismissRequest = { showLogoutConfirm = false },
+                containerColor = Color(0xFF141416),
+                title = {
+                    Text(
+                        text = "Sair da conta",
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                },
+                text = {
+                    Text(
+                        text = "Suas playlists continuam salvas neste dispositivo. Você poderá entrar novamente quando quiser.",
+                        color = Color(0xFFA1A1AA),
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showLogoutConfirm = false
+                            AuthSession.logout()
+                        }
+                    ) {
+                        Text(
+                            text = "Sair",
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { showLogoutConfirm = false }
+                    ) {
+                        Text(
+                            text = "Cancelar",
+                            color = Color(0xFFA1A1AA)
+                        )
+                    }
+                }
+            )
+        }
     }
 }
 

@@ -23,6 +23,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import com.paulolevill.listen.mobile.data.auth.AuthSession
+import com.paulolevill.listen.mobile.data.auth.SecureTokenStore
 import com.paulolevill.listen.mobile.data.settings.SettingsRepository
 import com.paulolevill.listen.mobile.ui.components.AmbientBackground
 import com.paulolevill.listen.mobile.ui.player.PlayerScreen
@@ -34,6 +36,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Sessão de autenticação: inicialização única por criação de
+        // activity, antes da composição — nunca durante recomposições.
+        // A restauração é local: rede indisponível não afeta a sessão.
+        AuthSession.initialize(SecureTokenStore.create(applicationContext))
+        AuthSession.restore()
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(

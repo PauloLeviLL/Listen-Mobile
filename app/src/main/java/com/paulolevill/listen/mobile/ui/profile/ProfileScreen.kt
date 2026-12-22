@@ -24,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -42,15 +41,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.paulolevill.listen.mobile.data.playlist.Playlist
+import com.paulolevill.listen.mobile.data.remote.dto.UserProfileResponse
+import com.paulolevill.listen.mobile.ui.components.UserAvatar
+import com.paulolevill.listen.mobile.ui.components.profileDisplayName
 import com.paulolevill.listen.mobile.ui.theme.ListenSurfaceHigh
 
 private val ProfileBackground = Color(0xFF0E0E0E)
@@ -67,9 +66,7 @@ fun ProfileScreen(
     onSettingsClick: () -> Unit = {},
     onBack: () -> Unit = {},
     onViewAllPlaylists: () -> Unit = {},
-    userName: String = "Paulo Levi",
-    followersCount: Int = 2,
-    followingCount: Int = 8,
+    authUser: UserProfileResponse? = null,
     modifier: Modifier = Modifier
 ) {
     var showEditNotice by remember { mutableStateOf(false) }
@@ -122,30 +119,25 @@ fun ProfileScreen(
         ) {
             item(key = "profile_header") {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    // Avatar + nome + seguidores/seguindo no formato da referência
+                    // Avatar + identidade real da sessão (sem estatísticas fictícias).
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(92.dp)
-                                .clip(CircleShape)
-                                .background(ListenSurfaceHigh),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Person,
-                                contentDescription = "Avatar do usuário",
-                                tint = ProfileMuted,
-                                modifier = Modifier.size(44.dp)
-                            )
-                        }
+                        UserAvatar(
+                            user = authUser,
+                            size = 92.dp,
+                            background = ListenSurfaceHigh,
+                            initialFontSize = 32.sp,
+                            iconTint = ProfileMuted,
+                            iconSize = 44.dp,
+                            contentDescription = "Avatar do usuário"
+                        )
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = userName,
+                                text = authUser?.let { profileDisplayName(it) } ?: "Sua conta",
                                 color = ProfileText,
                                 fontSize = 26.sp,
                                 fontWeight = FontWeight.Bold,
@@ -156,16 +148,7 @@ fun ProfileScreen(
                             Spacer(modifier = Modifier.height(6.dp))
 
                             Text(
-                                text = buildAnnotatedString {
-                                    withStyle(SpanStyle(color = ProfileText, fontWeight = FontWeight.Bold)) {
-                                        append("$followersCount")
-                                    }
-                                    append(" seguidores • ")
-                                    withStyle(SpanStyle(color = ProfileText, fontWeight = FontWeight.Bold)) {
-                                        append("$followingCount")
-                                    }
-                                    append(" seguindo")
-                                },
+                                text = profileSubtitle(authUser),
                                 color = ProfileMuted,
                                 fontSize = 14.sp,
                                 maxLines = 1,
@@ -390,6 +373,20 @@ fun ProfileScreen(
         )
     }
 }
+
+/**
+ * Subtítulo do cabeçalho: username real quando logado; convite neutro
+ * quando deslogado (sem apresentar dados fictícios como conta real).
+ */
+private fun profileSubtitle(user: UserProfileResponse?): String =
+    if (user != null) {
+        user.username
+            .takeIf { it.isNotBlank() }
+            ?.let { "@$it" }
+            ?: "Perfil Listen"
+    } else {
+        "Entre ou crie uma conta"
+    }
 
 @Composable
 private fun ProfilePlaylistItem(

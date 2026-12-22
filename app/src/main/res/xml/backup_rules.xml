@@ -6,8 +6,6 @@
    See https://developer.android.com/about/versions/12/backup-restore
 -->
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <!-- Token de autenticação: nunca vai para backup (Fase B, decisão D5). -->
+    <exclude domain="sharedpref" path="listen_auth_token.xml" />
 </full-backup-content>

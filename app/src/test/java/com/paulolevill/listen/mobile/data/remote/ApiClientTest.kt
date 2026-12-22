@@ -148,6 +148,58 @@ class ApiClientTest {
             override suspend fun getTrending(): List<com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack> {
                 throw CancellationException("cancelled")
             }
+
+            override suspend fun getPlaylists(): List<com.paulolevill.listen.mobile.data.remote.dto.PlaylistSummaryResponse> {
+                throw CancellationException("cancelled")
+            }
+
+            override suspend fun createPlaylist(request: com.paulolevill.listen.mobile.data.remote.dto.CreatePlaylistRequest): com.paulolevill.listen.mobile.data.remote.dto.PlaylistSummaryResponse {
+                throw CancellationException("cancelled")
+            }
+
+            override suspend fun getPlaylist(id: String): com.paulolevill.listen.mobile.data.remote.dto.PlaylistDetailResponse {
+                throw CancellationException("cancelled")
+            }
+
+            override suspend fun updatePlaylist(id: String, request: com.paulolevill.listen.mobile.data.remote.dto.UpdatePlaylistRequest): com.paulolevill.listen.mobile.data.remote.dto.PlaylistSummaryResponse {
+                throw CancellationException("cancelled")
+            }
+
+            override suspend fun deletePlaylist(id: String) {
+                throw CancellationException("cancelled")
+            }
+
+            override suspend fun addPlaylistTrack(id: String, track: com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack): com.paulolevill.listen.mobile.data.remote.dto.PlaylistTrackAddResponse {
+                throw CancellationException("cancelled")
+            }
+
+            override suspend fun reorderPlaylistTracks(id: String, request: com.paulolevill.listen.mobile.data.remote.dto.ReorderPlaylistTracksRequest) {
+                throw CancellationException("cancelled")
+            }
+
+            override suspend fun removePlaylistTrack(id: String, provider: String, externalId: String) {
+                throw CancellationException("cancelled")
+            }
+
+            override suspend fun getPublicPlaylists(username: String, offset: Int?, limit: Int?): com.paulolevill.listen.mobile.data.remote.dto.PublicPlaylistPageResponse {
+                throw CancellationException("cancelled")
+            }
+
+            override suspend fun register(request: com.paulolevill.listen.mobile.data.remote.dto.RegisterRequest): com.paulolevill.listen.mobile.data.remote.dto.AuthResponse {
+                throw CancellationException("cancelled")
+            }
+
+            override suspend fun login(request: com.paulolevill.listen.mobile.data.remote.dto.LoginRequest): com.paulolevill.listen.mobile.data.remote.dto.AuthResponse {
+                throw CancellationException("cancelled")
+            }
+
+            override suspend fun loginWithGoogle(request: com.paulolevill.listen.mobile.data.remote.dto.GoogleLoginRequest): com.paulolevill.listen.mobile.data.remote.dto.AuthResponse {
+                throw CancellationException("cancelled")
+            }
+
+            override suspend fun getMe(): com.paulolevill.listen.mobile.data.remote.dto.UserProfileResponse {
+                throw CancellationException("cancelled")
+            }
         }
 
         try {
