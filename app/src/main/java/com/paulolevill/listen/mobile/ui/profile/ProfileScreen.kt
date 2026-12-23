@@ -34,6 +34,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +51,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.paulolevill.listen.mobile.data.playlist.Playlist
 import com.paulolevill.listen.mobile.data.playlist.PlaylistListUiState
+import com.paulolevill.listen.mobile.data.playlist.LocalPlaylistAvailability
+import com.paulolevill.listen.mobile.data.playlist.PlaylistMigrationController
+import com.paulolevill.listen.mobile.data.playlist.PlaylistMigrationUiState
+import com.paulolevill.listen.mobile.data.auth.AuthUiState
+import com.paulolevill.listen.mobile.data.auth.AuthSession
 import com.paulolevill.listen.mobile.data.remote.dto.UserProfileResponse
 import com.paulolevill.listen.mobile.ui.components.UserAvatar
 import com.paulolevill.listen.mobile.ui.components.profileDisplayName
@@ -72,6 +78,10 @@ fun ProfileScreen(
     onBack: () -> Unit = {},
     onViewAllPlaylists: () -> Unit = {},
     authUser: UserProfileResponse? = null,
+    authenticatedSession: AuthUiState.LoggedIn? = null,
+    migrationController: PlaylistMigrationController? = null,
+    migrationState: PlaylistMigrationUiState = PlaylistMigrationUiState.AwaitingAuthentication,
+    localPlaylistAvailability: LocalPlaylistAvailability = LocalPlaylistAvailability.Checking,
     modifier: Modifier = Modifier
 ) {
     var showEditNotice by remember { mutableStateOf(false) }
@@ -82,6 +92,14 @@ fun ProfileScreen(
     val playlists = (playlistListState as? PlaylistListUiState.Success)
         ?.playlists
         ?: emptyList()
+
+    LaunchedEffect(migrationController) {
+        migrationController?.let { controller ->
+            if (controller.localPlaylistAvailability.value != LocalPlaylistAvailability.Checking) {
+                controller.refreshLocalPlaylistAvailability()
+            }
+        }
+    }
 
     BackHandler(onBack = onBack)
 
@@ -232,6 +250,38 @@ fun ProfileScreen(
                     )
 
                     Spacer(modifier = Modifier.height(4.dp))
+                }
+            }
+
+            if (migrationController != null) {
+                item(key = "profile_playlist_migration") {
+                    PlaylistMigrationSection(
+                        authenticatedSession = authenticatedSession?.takeIf {
+                            it.user.id == authUser?.id
+                        },
+                        availability = localPlaylistAvailability,
+                        migrationState = migrationState,
+                        onRefreshAvailability = migrationController::refreshLocalPlaylistAvailability,
+                        onConfirmMigration = { session, expectedGeneration ->
+                            val currentSession = AuthSession.state.value as? AuthUiState.LoggedIn
+                            val currentSnapshot = AuthSession.captureSnapshot()
+                            if (currentSession !== session ||
+                                currentSnapshot == null ||
+                                currentSnapshot.userId != session.user.id ||
+                                currentSnapshot.sessionGeneration != expectedGeneration
+                            ) {
+                                false
+                            } else {
+                                migrationController.confirmMigration()
+                            }
+                        },
+                        onResumeMigration = migrationController::resumeMigration,
+                        onReconcileAmbiguous = migrationController::reconcileAmbiguous,
+                        onSkipAmbiguous = migrationController::skipAmbiguous,
+                        currentSessionGeneration = {
+                            AuthSession.captureSnapshot()?.sessionGeneration
+                        }
+                    )
                 }
             }
 

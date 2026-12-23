@@ -137,6 +137,66 @@ class PlaylistCoordinatorRemoteTest {
     }
 
     @Test
+    fun migrationRefresh_updatesLibraryForCurrentSession() = runTest {
+        val session = AuthUiState.LoggedIn(user("u1"))
+        authState.value = session
+        remoteSource.playlistsResult = ApiResult.Success(listOf(remotePlaylist("before")))
+        coordinator.onAuthStateChanged(session)
+        assertEquals(listOf("before"), successIds(coordinator.listState.value))
+
+        remoteSource.playlistsResult = ApiResult.Success(listOf(remotePlaylist("migrated")))
+        coordinator.refreshAfterMigration(session)
+
+        assertEquals(listOf("migrated"), successIds(coordinator.listState.value))
+        assertEquals(2, remoteSource.getPlaylistsCalls)
+    }
+
+    @Test
+    fun migrationRefresh_discardsResponseFromPreviousSessionOfSameAccount() = runTest {
+        val oldSession = AuthUiState.LoggedIn(user("u1"))
+        authState.value = oldSession
+        remoteSource.playlistsResult = ApiResult.Success(listOf(remotePlaylist("initial")))
+        coordinator.onAuthStateChanged(oldSession)
+
+        val gate = CompletableDeferred<Unit>()
+        remoteSource.playlistsGate = gate
+        remoteSource.playlistsResult = ApiResult.Success(listOf(remotePlaylist("old-result")))
+        val oldRefresh = async(start = CoroutineStart.UNDISPATCHED) {
+            coordinator.refreshAfterMigration(oldSession)
+        }
+
+        // StateFlow só substitui LoggedIn por outra instância igual depois
+        // de uma transição observável de sessão, como no fluxo real.
+        authState.value = AuthUiState.LoggedOut
+        val currentSession = AuthUiState.LoggedIn(user("u1"))
+        authState.value = currentSession
+        remoteSource.playlistsGate = null
+        remoteSource.playlistsResult = ApiResult.Success(listOf(remotePlaylist("current-result")))
+        coordinator.refreshAfterMigration(currentSession)
+
+        assertEquals(listOf("current-result"), successIds(coordinator.listState.value))
+
+        gate.complete(Unit)
+        oldRefresh.join()
+
+        assertEquals(listOf("current-result"), successIds(coordinator.listState.value))
+        assertEquals(3, remoteSource.getPlaylistsCalls)
+    }
+
+    @Test
+    fun migrationRefresh_doesNotStartForStaleSession() = runTest {
+        val oldSession = AuthUiState.LoggedIn(user("u1"))
+        authState.value = oldSession
+        coordinator.onAuthStateChanged(oldSession)
+
+        authState.value = AuthUiState.LoggedOut
+        authState.value = AuthUiState.LoggedIn(user("u1"))
+        coordinator.refreshAfterMigration(oldSession)
+
+        assertEquals(1, remoteSource.getPlaylistsCalls)
+    }
+
+    @Test
     fun remoteDetail_loadsRealTracks() = runTest {
         remoteSource.playlistsResult = ApiResult.Success(listOf(remotePlaylist("p1")))
         authState.value = AuthUiState.LoggedIn(user("u1"))

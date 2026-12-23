@@ -212,9 +212,11 @@ class AuthTransitionExecutorTest {
     fun throwingUncaughtHandler_doesNotStopExecutor() = runTest {
         val fatal = AssertionError("fatal")
         val handlerCalls = AtomicInteger()
+        val handlerInvoked = CountDownLatch(1)
         val executor = AuthTransitionExecutor(
             uncaughtExceptionHandler = Thread.UncaughtExceptionHandler { _, _ ->
                 handlerCalls.incrementAndGet()
+                handlerInvoked.countDown()
                 throw IllegalStateException("handler failed")
             }
         )
@@ -229,6 +231,7 @@ class AuthTransitionExecutorTest {
 
         assertSame(fatal, caught)
         assertEquals(AuthTaskState.COMPLETED, task.state.get())
+        assertTrue(handlerInvoked.await(5, TimeUnit.SECONDS))
         assertEquals(1, handlerCalls.get())
         val next = executor.submit { 42 }
         assertEquals(42, executor.await(next))

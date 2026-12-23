@@ -119,6 +119,25 @@ sealed interface PlaylistMigrationUiState {
     data object SessionChanged : PlaylistMigrationUiState
 }
 
+/** Disponibilidade local consultada sem iniciar o fluxo de migração. */
+sealed interface LocalPlaylistAvailability {
+    /** A consulta inicial ou uma atualização ainda está em andamento. */
+    data object Checking : LocalPlaylistAvailability
+
+    /** A consulta falhou; a quantidade não é conhecida. */
+    data object Unavailable : LocalPlaylistAvailability
+
+    /** A fonte local não contém playlists. */
+    data object Empty : LocalPlaylistAvailability
+
+    /** Quantidade de playlists locais, sempre maior que zero. */
+    data class Available(val count: Int) : LocalPlaylistAvailability {
+        init {
+            require(count > 0)
+        }
+    }
+}
+
 /** Status de apresentação de um item do run de migração. */
 enum class MigrationPlaylistOutcome {
     PENDING,

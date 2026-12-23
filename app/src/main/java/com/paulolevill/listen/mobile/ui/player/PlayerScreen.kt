@@ -7,16 +7,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.Player
 import com.paulolevill.listen.mobile.R
 import com.paulolevill.listen.mobile.data.auth.AuthSession
@@ -24,6 +28,8 @@ import com.paulolevill.listen.mobile.data.auth.AuthUiState
 import com.paulolevill.listen.mobile.data.playlist.Playlist
 import com.paulolevill.listen.mobile.data.playlist.PlaylistCoordinator
 import com.paulolevill.listen.mobile.data.playlist.PlaylistListUiState
+import com.paulolevill.listen.mobile.data.playlist.PlaylistMigrationComposition
+import com.paulolevill.listen.mobile.data.playlist.PlaylistMigrationUiState
 import com.paulolevill.listen.mobile.data.playlist.PlaylistRepository
 import com.paulolevill.listen.mobile.data.playlist.PlaylistWriteResult
 import com.paulolevill.listen.mobile.data.playlist.RemotePlaylistRepository
@@ -34,10 +40,11 @@ import com.paulolevill.listen.mobile.ui.album.AlbumSelectionState
 import com.paulolevill.listen.mobile.ui.artist.ArtistSelectionState
 import com.paulolevill.listen.mobile.ui.home.HomeScreen
 import com.paulolevill.listen.mobile.ui.home.components.BottomNavigationItemUi
-import com.paulolevill.listen.mobile.ui.profile.ProfileScreen
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedAlbumUi
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedTrackUi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 @Composable
@@ -81,6 +88,14 @@ fun PlayerScreen(
         AlbumSelectionState()
     }
 
+    val applicationContext = LocalContext.current.applicationContext
+    val migrationController = remember(applicationContext) {
+        PlaylistMigrationComposition.get(applicationContext)
+    }
+    val migrationState by migrationController.state.collectWhileStarted(lifecycleOwner)
+    val localPlaylistAvailability by migrationController.localPlaylistAvailability
+        .collectWhileStarted(lifecycleOwner)
+
     val playlistRepository = remember(lifecycleOwner) {
         PlaylistRepository(lifecycleOwner as Context)
     }
@@ -101,7 +116,7 @@ fun PlayerScreen(
         )
     }
 
-    val authState by AuthSession.state.collectAsState()
+    val authState by AuthSession.state.collectWhileStarted(lifecycleOwner)
     val playlistListState by playlistCoordinator.listState.collectAsState()
     val playlistDetailState by playlistCoordinator.detailState.collectAsState()
     val playlistRetryScope = rememberCoroutineScope()
@@ -124,6 +139,21 @@ fun PlayerScreen(
             selectedPlaylist.value = null
             isAddingTracks.value = false
         }
+    }
+
+    LaunchedEffect(playlistCoordinator, migrationController, migrationState) {
+        val hasCompletedRun = when (val state = migrationState) {
+            is PlaylistMigrationUiState.Completed -> state.summary != null
+            is PlaylistMigrationUiState.CompletedWithIssues -> true
+            else -> false
+        }
+        if (!hasCompletedRun || migrationController.state.value != migrationState) {
+            return@LaunchedEffect
+        }
+
+        val session = migrationController.currentAuthenticatedSessionOrNull()
+            ?: return@LaunchedEffect
+        playlistCoordinator.refreshAfterMigration(session)
     }
 
     LaunchedEffect(playlistCoordinator, selectedPlaylist.value) {
@@ -467,8 +497,29 @@ fun PlayerScreen(
         onDefaultVolumeChange = onDefaultVolumeChange,
         onReduceMotionChange = onReduceMotionChange,
 
+        authState = authState,
+        migrationController = migrationController,
+        migrationState = migrationState,
+        localPlaylistAvailability = localPlaylistAvailability,
+
         modifier = modifier
     )
+}
+
+@Composable
+private fun <T> StateFlow<T>.collectWhileStarted(
+    lifecycleOwner: LifecycleOwner
+): State<T> {
+    val source = this
+    return produceState(
+        initialValue = source.value,
+        key1 = source,
+        key2 = lifecycleOwner
+    ) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            source.collect { value = it }
+        }
+    }
 }
 
 private fun connectToService(

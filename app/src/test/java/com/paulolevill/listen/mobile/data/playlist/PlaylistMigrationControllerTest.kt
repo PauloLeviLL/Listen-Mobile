@@ -608,6 +608,7 @@ class PlaylistMigrationControllerTest {
         assertTrue(controller.state.value is PlaylistMigrationUiState.CompletedWithIssues)
         val completed = controller.state.value as PlaylistMigrationUiState.CompletedWithIssues
         assertEquals(1, completed.summary.skippedCount)
+        controllerScope.job.cancel()
     }
 
     @Test
@@ -624,6 +625,7 @@ class PlaylistMigrationControllerTest {
 
         assertEquals(0, getPlaylistsCalls)
         assertEquals(0, createPlaylistCalls)
+        controllerScope.job.cancel()
     }
 
     // -------------------------------------------------------------------------
@@ -826,6 +828,123 @@ class PlaylistMigrationControllerTest {
         assertEquals(PlaylistMigrationUiState.NothingToMigrate, controller.state.value)
         assertEquals(0, getPlaylistsCalls)
         assertEquals(0, createPlaylistCalls)
+    }
+
+    @Test
+    fun localPlaylistAvailability_reportsEmptyWithoutStartingMigration() = runTest {
+        val created = makeController(withLocalPlaylist = false)
+        val controller = created.controller
+
+        assertEquals(LocalPlaylistAvailability.Empty, controller.localPlaylistAvailability.value)
+        assertEquals(0, getPlaylistsCalls)
+        assertEquals(0, createPlaylistCalls)
+        assertEquals(0, backup.ensureBackupCalls)
+        assertEquals(0, backup.readVerifiedBackupCalls)
+        assertEquals(0, store.saveCalls)
+        created.job.cancel()
+    }
+
+    @Test
+    fun localPlaylistAvailability_reportsPositiveCountAndRefreshes() = runTest {
+        val created = makeController()
+        val controller = created.controller
+
+        assertEquals(LocalPlaylistAvailability.Available(1), controller.localPlaylistAvailability.value)
+        localPlaylists.createPlaylist("Playlist B")
+        controller.refreshLocalPlaylistAvailability()
+
+        assertEquals(LocalPlaylistAvailability.Available(2), controller.localPlaylistAvailability.value)
+        assertEquals(0, getPlaylistsCalls)
+        assertEquals(0, backup.ensureBackupCalls)
+        assertEquals(0, backup.readVerifiedBackupCalls)
+        assertEquals(0, store.saveCalls)
+        created.job.cancel()
+    }
+
+    @Test
+    fun localPlaylistAvailability_failureIsUnknownAndConfirmChecksSourceAgain() = runTest {
+        var localReads = 0
+        val source = object : LocalPlaylistSource by localPlaylists {
+            var failReads = true
+            override fun getPlaylists(): List<Playlist> {
+                localReads++
+                if (failReads) error("private source error")
+                return emptyList()
+            }
+        }
+        val job = SupervisorJob()
+        val controller = PlaylistMigrationController(
+            coordinator = coordinator,
+            authState = AuthSession.state,
+            localPlaylists = source,
+            scope = CoroutineScope(job + Dispatchers.Unconfined),
+            ioDispatcher = Dispatchers.Unconfined
+        )
+
+        assertEquals(LocalPlaylistAvailability.Unavailable, controller.localPlaylistAvailability.value)
+        // Consulta informativa falhou; a confirmação executa uma nova leitura
+        // e não assume que a falha representa uma lista vazia.
+        source.failReads = false
+        assertTrue(controller.confirmMigration())
+        waitForState(controller) { it is PlaylistMigrationUiState.NothingToMigrate }
+        assertEquals(2, localReads)
+        assertEquals(0, getPlaylistsCalls)
+        assertEquals(0, backup.ensureBackupCalls)
+        assertEquals(0, store.saveCalls)
+        job.cancel()
+    }
+
+    @Test
+    fun localPlaylistAvailability_doesNotPublishSupersededRead() = runTest {
+        val firstReadStarted = java.util.concurrent.CountDownLatch(1)
+        val firstReadFinished = java.util.concurrent.CountDownLatch(1)
+        val latestReadPublished = java.util.concurrent.CountDownLatch(1)
+        val read = java.util.concurrent.atomic.AtomicInteger()
+        val source = object : LocalPlaylistSource by localPlaylists {
+            override fun getPlaylists(): List<Playlist> = when (read.incrementAndGet()) {
+                1 -> {
+                    firstReadStarted.countDown()
+                    try {
+                        Thread.sleep(300L)
+                        emptyList()
+                    } finally {
+                        firstReadFinished.countDown()
+                    }
+                }
+                else -> listOf(Playlist(id = "new", name = "Current", createdAt = 0L))
+            }
+        }
+        val job = SupervisorJob()
+        val controller = PlaylistMigrationController(
+            coordinator = coordinator,
+            authState = AuthSession.state,
+            localPlaylists = source,
+            scope = CoroutineScope(job + Dispatchers.Default),
+            ioDispatcher = Dispatchers.IO
+        )
+
+        val stateObserver = CoroutineScope(Dispatchers.Default).launch {
+            controller.localPlaylistAvailability.first {
+                it == LocalPlaylistAvailability.Available(1)
+            }
+            latestReadPublished.countDown()
+        }
+        try {
+            assertTrue(firstReadStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            controller.refreshLocalPlaylistAvailability()
+            assertTrue(latestReadPublished.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue(firstReadFinished.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            // O resultado vazio da consulta antiga não pode substituir o atual.
+            assertEquals(
+                LocalPlaylistAvailability.Available(1),
+                controller.localPlaylistAvailability.value
+            )
+            assertEquals(0, getPlaylistsCalls)
+            assertEquals(0, store.saveCalls)
+        } finally {
+            stateObserver.cancel()
+            job.cancel()
+        }
     }
 
     // -------------------------------------------------------------------------

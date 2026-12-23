@@ -260,6 +260,26 @@ class PlaylistCoordinator(
         }
     }
 
+    /**
+     * Atualiza a biblioteca depois de uma migração concluída, desde que a
+     * mesma sessão autenticada continue ativa. A referência da sessão é
+     * revalidada também após a resposta remota para descartar resultados de
+     * uma sessão anterior da mesma conta.
+     */
+    internal suspend fun refreshAfterMigration(
+        session: AuthUiState.LoggedIn
+    ) {
+        val userId = session.user.id
+        if (userId.isBlank() ||
+            authState.value !== session ||
+            currentUserId != userId
+        ) {
+            return
+        }
+
+        fetchRemoteList(userId, expectedSession = session)
+    }
+
     /** Carrega o detalhe (faixas verdadeiras) de uma playlist remota. */
     suspend fun loadDetail(playlistId: String) {
         val userId = currentUserId
@@ -302,7 +322,16 @@ class PlaylistCoordinator(
         _detailState.value = PlaylistDetailUiState.Idle
     }
 
-    private suspend fun fetchRemoteList(userId: String) {
+    private suspend fun fetchRemoteList(
+        userId: String,
+        expectedSession: AuthUiState.LoggedIn? = null
+    ) {
+        if (expectedSession != null &&
+            (authState.value !== expectedSession || currentUserId != userId)
+        ) {
+            return
+        }
+
         val generation = ++listFetchGeneration
         _listState.value = PlaylistListUiState.Loading
 
@@ -310,7 +339,12 @@ class PlaylistCoordinator(
 
         // Resposta atrasada: requisição cancelada ou contexto de conta
         // mudou desde o início da busca. Nunca publica.
-        if (generation != listFetchGeneration || currentUserId != userId) return
+        if (generation != listFetchGeneration ||
+            currentUserId != userId ||
+            (expectedSession != null && authState.value !== expectedSession)
+        ) {
+            return
+        }
 
         _listState.value = when (result) {
             is ApiResult.Success -> {

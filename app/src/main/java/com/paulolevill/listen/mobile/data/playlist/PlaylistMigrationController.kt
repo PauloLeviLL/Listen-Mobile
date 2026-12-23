@@ -4,6 +4,7 @@ import com.paulolevill.listen.mobile.data.auth.AuthUiState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -89,11 +90,19 @@ class PlaylistMigrationController internal constructor(
     private val _state = MutableStateFlow(initialPresentation(authState.value))
     val state: StateFlow<PlaylistMigrationUiState> = _state.asStateFlow()
 
+    private val _localPlaylistAvailability =
+        MutableStateFlow<LocalPlaylistAvailability>(LocalPlaylistAvailability.Checking)
+    /** Quantidade local segura e independente do estado de execução da migração. */
+    val localPlaylistAvailability: StateFlow<LocalPlaylistAvailability> =
+        _localPlaylistAvailability.asStateFlow()
+
     private var observedAuth: AuthUiState = authState.value
     private var sessionIdentity: Long = 0L
     private var nextExecutionId: Long = 0L
     private var activeExecutionId: Long = 0L
     private var activeJob: Job? = null
+    private var availabilityRequestId: Long = 0L
+    private var availabilityJob: Job? = null
 
     init {
         scope.launch {
@@ -101,6 +110,49 @@ class PlaylistMigrationController internal constructor(
                 onAuthStateChanged(newState)
             }
         }
+        refreshLocalPlaylistAvailability()
+    }
+
+    /**
+     * Reconsulta a fonte local sem acessar coordinator, journal, backup ou rede.
+     * Leituras substituídas por uma atualização mais recente não publicam resultado.
+     */
+    fun refreshLocalPlaylistAvailability() {
+        val requestId: Long
+        val previousJob: Job?
+        synchronized(stateLock) {
+            requestId = ++availabilityRequestId
+            previousJob = availabilityJob
+            availabilityJob = null
+            _localPlaylistAvailability.value = LocalPlaylistAvailability.Checking
+        }
+        previousJob?.cancel()
+
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val availability = try {
+                val count = withContext(ioDispatcher) {
+                    localPlaylists.getPlaylists().size
+                }
+                if (count == 0) LocalPlaylistAvailability.Empty
+                else LocalPlaylistAvailability.Available(count)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                LocalPlaylistAvailability.Unavailable
+            }
+
+            synchronized(stateLock) {
+                if (availabilityRequestId == requestId) {
+                    _localPlaylistAvailability.value = availability
+                    availabilityJob = null
+                }
+            }
+        }
+        synchronized(stateLock) {
+            if (availabilityRequestId == requestId) availabilityJob = job
+            else job.cancel()
+        }
+        job.start()
     }
 
     /**
@@ -137,6 +189,20 @@ class PlaylistMigrationController internal constructor(
     fun skipAmbiguous(localId: String): Boolean =
         startAmbiguousAction(localId) {
             operations.skipAmbiguous(localId)
+        }
+
+    /**
+     * Retorna a sessão atualmente observada somente enquanto a referência
+     * ainda coincide com a fonte de autenticação. Usado por integrações que
+     * precisam associar um efeito concluído à sessão que o produziu.
+     */
+    internal fun currentAuthenticatedSessionOrNull(): AuthUiState.LoggedIn? =
+        synchronized(stateLock) {
+            if (activeExecutionId != 0L) return@synchronized null
+
+            val observed = observedAuth as? AuthUiState.LoggedIn
+                ?: return@synchronized null
+            observed.takeIf { authState.value === it }
         }
 
     private fun startInitialAction(allowResume: Boolean): Boolean {

@@ -37,7 +37,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +60,9 @@ import com.paulolevill.listen.mobile.data.auth.AuthUiState
 import com.paulolevill.listen.mobile.data.playlist.Playlist
 import com.paulolevill.listen.mobile.data.playlist.PlaylistDetailUiState
 import com.paulolevill.listen.mobile.data.playlist.PlaylistListUiState
+import com.paulolevill.listen.mobile.data.playlist.LocalPlaylistAvailability
+import com.paulolevill.listen.mobile.data.playlist.PlaylistMigrationController
+import com.paulolevill.listen.mobile.data.playlist.PlaylistMigrationUiState
 import com.paulolevill.listen.mobile.data.remote.CatalogHomeRepository
 import com.paulolevill.listen.mobile.data.remote.CatalogSearchRepository
 import com.paulolevill.listen.mobile.data.remote.CatalogSearchUiState
@@ -163,7 +165,11 @@ fun HomeScreen(
     defaultVolume: Float = 1f,
     reduceMotion: Boolean = false,
     onDefaultVolumeChange: (Float) -> Unit = {},
-    onReduceMotionChange: (Boolean) -> Unit = {}
+    onReduceMotionChange: (Boolean) -> Unit = {},
+    authState: AuthUiState = AuthSession.state.value,
+    migrationController: PlaylistMigrationController? = null,
+    migrationState: PlaylistMigrationUiState = PlaylistMigrationUiState.AwaitingAuthentication,
+    localPlaylistAvailability: LocalPlaylistAvailability = LocalPlaylistAvailability.Checking
 ) {
     var selectedCategory by remember {
         mutableStateOf("Tudo")
@@ -212,8 +218,7 @@ fun HomeScreen(
         mutableStateOf(false)
     }
 
-    // Fonte única de verdade da autenticação: observada reativamente.
-    val authState by AuthSession.state.collectAsState()
+    // A sessão vem do dono da tela e alimenta drawer, perfil e ações.
     val authUser = (authState as? AuthUiState.LoggedIn)?.user
 
     var authScreenVisible by remember {
@@ -418,6 +423,10 @@ fun HomeScreen(
                                         onRetryPlaylists = onRetryPlaylists,
                                         onPlaylistClick = onPlaylistClick,
                                         authUser = authUser,
+                                        authenticatedSession = authState as? AuthUiState.LoggedIn,
+                                        migrationController = migrationController,
+                                        migrationState = migrationState,
+                                        localPlaylistAvailability = localPlaylistAvailability,
                                         onEditClick = onProfileEditClick,
                                         onSettingsClick = onProfileSettingsClick,
                                         onBack = onProfileBack,
