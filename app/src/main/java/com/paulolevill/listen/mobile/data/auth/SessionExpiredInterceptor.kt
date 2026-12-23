@@ -19,10 +19,12 @@ class SessionExpiredInterceptor : Interceptor {
         val isAuthRoute = request.url.encodedPath.startsWith(AUTH_PATH_PREFIX)
 
         if (response.code == HTTP_UNAUTHORIZED &&
-            request.header("Authorization") != null &&
             !isAuthRoute
         ) {
-            AuthSession.invalidate()
+            val authorization = request.header("Authorization")
+            if (authorization != null) {
+                AuthSession.invalidate(authorization)
+            }
         }
 
         return response

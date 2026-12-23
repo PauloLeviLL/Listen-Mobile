@@ -4,10 +4,16 @@ import com.paulolevill.listen.mobile.data.remote.ApiClient
 import com.paulolevill.listen.mobile.data.remote.ApiResult
 import com.paulolevill.listen.mobile.data.remote.ListenApi
 import com.paulolevill.listen.mobile.data.remote.dto.RegisterRequest
+import com.paulolevill.listen.mobile.data.remote.dto.UserProfileResponse
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -47,10 +53,11 @@ class AuthSessionTest {
 
         val result = AuthSession.login(api, "paulo@listen.com", "senha123")
 
-        assertTrue(result is ApiResult.Success)
-        val user = (result as ApiResult.Success).data
-        assertEquals("paulo", user.username)
-        assertEquals("Paulo Levi", user.name)
+        assertTrue(result is AuthResult.Success)
+        val success = result as AuthResult.Success
+        assertEquals(SessionPersistence.PERSISTED, success.persistence)
+        assertEquals("paulo", success.user.username)
+        assertEquals("Paulo Levi", success.user.name)
 
         val session = tokenStore.stored
         assertNotNull(session)
@@ -82,8 +89,10 @@ class AuthSessionTest {
 
         val result = AuthSession.login(api, "paulo@listen.com", "senhaerrada")
 
-        assertTrue(result is ApiResult.HttpError)
-        val error = result as ApiResult.HttpError
+        assertTrue(result is AuthResult.RequestFailure)
+        val error = (result as AuthResult.RequestFailure).error
+        assertTrue(error is ApiResult.HttpError)
+        error as ApiResult.HttpError
         assertEquals(401, error.code)
         assertEquals("E-mail ou senha inválidos.", error.apiMessage)
 
@@ -99,7 +108,8 @@ class AuthSessionTest {
 
         val result = AuthSession.login(api, "paulo@listen.com", "senha123")
 
-        assertTrue(result is ApiResult.NetworkError)
+        assertTrue(result is AuthResult.RequestFailure)
+        assertTrue((result as AuthResult.RequestFailure).error is ApiResult.NetworkError)
         assertFalse(AuthSession.isLoggedIn)
         assertNull(tokenStore.stored)
     }
@@ -117,7 +127,7 @@ class AuthSessionTest {
             )
         )
 
-        assertTrue(result is ApiResult.Success)
+        assertTrue(result is AuthResult.Success)
 
         val session = tokenStore.stored
         assertNotNull(session)
@@ -146,8 +156,10 @@ class AuthSessionTest {
             RegisterRequest(name = "P", email = "a@b.com", password = "senha123")
         )
 
-        assertTrue(result is ApiResult.HttpError)
-        val error = result as ApiResult.HttpError
+        assertTrue(result is AuthResult.RequestFailure)
+        val error = (result as AuthResult.RequestFailure).error
+        assertTrue(error is ApiResult.HttpError)
+        error as ApiResult.HttpError
         assertEquals(400, error.code)
         assertEquals("Informe um nome com pelo menos 2 caracteres.", error.apiMessage)
 
@@ -163,7 +175,8 @@ class AuthSessionTest {
 
         val result = AuthSession.login(api, "a@b.com", "senha123")
 
-        assertTrue(result is ApiResult.InvalidResponse)
+        assertTrue(result is AuthResult.RequestFailure)
+        assertTrue((result as AuthResult.RequestFailure).error is ApiResult.InvalidResponse)
         assertFalse(AuthSession.isLoggedIn)
         assertNull(tokenStore.stored)
         assertNull(AuthSession.currentTokenOrNull())
@@ -177,21 +190,168 @@ class AuthSessionTest {
 
         val result = AuthSession.login(api, "a@b.com", "senha123")
 
-        assertTrue(result is ApiResult.Success)
+        assertTrue(result is AuthResult.Success)
         assertTrue(AuthSession.isLoggedIn)
         assertNull(AuthSession.currentTokenOrNull())
     }
 
     @Test
-    fun login_whenPersistenceFails_staysLoggedInInMemory() = runTest {
+    fun login_whenPersistenceFails_publishesMemoryOnlyAndEmitsEvent() = runTest {
         server.enqueue(jsonResponse(authResponseJson()))
         tokenStore.failSave = true
 
+        var stateWhenEventReceived: AuthUiState? = null
+        val event = CompletableDeferred<AuthEvent>()
+        val job = launch(start = CoroutineStart.UNDISPATCHED) {
+            AuthSession.events.collect { received ->
+                stateWhenEventReceived = AuthSession.state.value
+                event.complete(received)
+            }
+        }
+
+        try {
+            val result = AuthSession.login(api, "a@b.com", "senha123")
+
+            assertTrue(result is AuthResult.Success)
+            val success = result as AuthResult.Success
+            assertEquals(SessionPersistence.MEMORY_ONLY, success.persistence)
+            assertTrue(AuthSession.isLoggedIn)
+            assertEquals("jwt-123", AuthSession.currentTokenOrNull())
+
+            assertEquals(AuthEvent.SessionNotPersisted, event.await())
+            assertTrue(stateWhenEventReceived is AuthUiState.LoggedIn)
+            assertEquals(1, tokenStore.clearCalls)
+        } finally {
+            job.cancel()
+        }
+    }
+
+    @Test
+    fun login_whenSaveAndClearFail_returnsPersistenceFailureWithoutPublishing() = runTest {
+        server.enqueue(jsonResponse(authResponseJson()))
+        tokenStore.failSave = true
+        tokenStore.clearResult = RemovalResult.FAILED
+
         val result = AuthSession.login(api, "a@b.com", "senha123")
 
-        assertTrue(result is ApiResult.Success)
+        assertEquals(AuthResult.PersistenceFailure, result)
+        assertFalse(AuthSession.isLoggedIn)
+        assertEquals(AuthUiState.Unknown, AuthSession.state.value)
+        assertNull(AuthSession.currentTokenOrNull())
+        assertEquals(1, tokenStore.clearCalls)
+    }
+
+    @Test
+    fun login_whenSaveFailsAndClearIndeterminate_returnsPersistenceFailure() = runTest {
+        server.enqueue(jsonResponse(authResponseJson()))
+        tokenStore.failSave = true
+        tokenStore.clearResult = RemovalResult.INDETERMINATE
+
+        val result = AuthSession.login(api, "a@b.com", "senha123")
+
+        assertEquals(AuthResult.PersistenceFailure, result)
+        assertFalse(AuthSession.isLoggedIn)
+        assertEquals(AuthUiState.Unknown, AuthSession.state.value)
+        assertNull(AuthSession.currentTokenOrNull())
+    }
+
+    @Test
+    fun cancelRunningLogin_doesNotInterruptPersistenceOrPublication() = runTest {
+        val fakeApi = FakeListenApi()
+        val saveStarted = CountDownLatch(1)
+        val releaseSave = CountDownLatch(1)
+        tokenStore.onSave = {
+            saveStarted.countDown()
+            releaseSave.await(5, TimeUnit.SECONDS)
+        }
+
+        val loginJob = launch(start = CoroutineStart.UNDISPATCHED) {
+            AuthSession.login(fakeApi, "a@b.com", "senha123")
+        }
+        try {
+            assertTrue(saveStarted.await(5, TimeUnit.SECONDS))
+            loginJob.cancelAndJoin()
+            assertEquals(AuthUiState.Unknown, AuthSession.state.value)
+        } finally {
+            releaseSave.countDown()
+        }
+
+        // invalidate() enfileira após a persistência: se ela publicou
+        // LoggedIn apesar do cancelamento, o SessionExpired é emitido.
+        AuthSession.invalidate("Bearer jwt-123")
+
+        assertEquals(1, tokenStore.saveCalls)
+        assertEquals(1, tokenStore.clearCalls)
+        assertFalse(AuthSession.isLoggedIn)
+        assertEquals(
+            AuthEvent.SessionExpired,
+            withTimeout(5_000) {
+                AuthSession.events.first()
+            }
+        )
+    }
+
+    @Test
+    fun cancelQueuedLogin_doesNotTouchStoreOrPublish() = runTest {
+        val fakeApi = FakeListenApi()
+        tokenStore.save(
+            StoredAuthSession(
+                token = "jwt-old",
+                expiresAtUtc = Long.MAX_VALUE / 2,
+                user = UserProfileResponse(
+                    id = "user-1",
+                    username = "paulo",
+                    name = "Paulo Levi",
+                    email = "paulo@listen.com",
+                    hasPassword = true
+                )
+            )
+        )
+        val savesBefore = tokenStore.saveCalls
+        val loadStarted = CountDownLatch(1)
+        val releaseLoad = CountDownLatch(1)
+        tokenStore.onLoad = {
+            loadStarted.countDown()
+            releaseLoad.await(5, TimeUnit.SECONDS)
+        }
+
+        val restore = launch(start = CoroutineStart.UNDISPATCHED) {
+            AuthSession.restoreAwaiting()
+        }
+        assertTrue(loadStarted.await(5, TimeUnit.SECONDS))
+
+        val loginJob = launch(start = CoroutineStart.UNDISPATCHED) {
+            AuthSession.login(fakeApi, "a@b.com", "senha123")
+        }
+        loginJob.cancelAndJoin()
+
+        releaseLoad.countDown()
+        restore.join()
+
+        assertEquals(savesBefore, tokenStore.saveCalls)
+        assertEquals("jwt-old", AuthSession.currentTokenOrNull())
+        assertTrue(AuthSession.state.value is AuthUiState.LoggedIn)
+    }
+
+    @Test
+    fun unexpectedClearException_propagatesOnLogoutAndWorkerSurvives() = runTest {
+        val fakeApi = FakeListenApi()
+        assertTrue(AuthSession.login(fakeApi, "a@b.com", "senha123") is AuthResult.Success)
+        tokenStore.clearFailure = IllegalStateException("clear exploded")
+
+        var caught: Throwable? = null
+        try {
+            AuthSession.logoutAwaiting()
+        } catch (error: Throwable) {
+            caught = error
+        }
+
+        assertTrue(caught is IllegalStateException)
         assertTrue(AuthSession.isLoggedIn)
-        assertEquals("jwt-123", AuthSession.currentTokenOrNull())
+
+        tokenStore.clearFailure = null
+        AuthSession.logoutAwaiting()
+        assertEquals(AuthUiState.LoggedOut, AuthSession.state.value)
     }
 
     @Test
@@ -199,7 +359,7 @@ class AuthSessionTest {
         server.enqueue(jsonResponse(authResponseJson()))
         AuthSession.login(api, "a@b.com", "senha123")
 
-        AuthSession.logout()
+        AuthSession.logoutAwaiting()
 
         assertFalse(AuthSession.isLoggedIn)
         assertEquals(AuthUiState.LoggedOut, AuthSession.state.value)
@@ -218,29 +378,35 @@ class AuthSessionTest {
             AuthSession.events.collect { event.complete(it) }
         }
 
-        AuthSession.invalidate()
+        try {
+            AuthSession.invalidate("Bearer jwt-123")
 
-        assertEquals(AuthEvent.SessionExpired, event.await())
-        assertFalse(AuthSession.isLoggedIn)
-        assertEquals(AuthUiState.LoggedOut, AuthSession.state.value)
-        assertNull(tokenStore.stored)
-
-        job.cancel()
+            assertEquals(AuthEvent.SessionExpired, event.await())
+            assertFalse(AuthSession.isLoggedIn)
+            assertEquals(AuthUiState.LoggedOut, AuthSession.state.value)
+            assertNull(tokenStore.stored)
+        } finally {
+            job.cancel()
+        }
     }
 
     @Test
     fun invalidate_whenLoggedOut_doesNotEmit() = runTest {
+        AuthSession.restoreAwaiting()
         val event = CompletableDeferred<AuthEvent>()
         val job = launch(start = CoroutineStart.UNDISPATCHED) {
             AuthSession.events.collect { event.complete(it) }
         }
 
-        AuthSession.invalidate()
+        try {
+            AuthSession.invalidate("Bearer jwt-123")
 
-        assertFalse(event.isCompleted)
-        assertEquals(AuthUiState.LoggedOut, AuthSession.state.value)
-
-        job.cancel()
+            assertFalse(event.isCompleted)
+            assertEquals(AuthUiState.LoggedOut, AuthSession.state.value)
+            assertEquals(0, tokenStore.clearCalls)
+        } finally {
+            job.cancel()
+        }
     }
 
     @Test

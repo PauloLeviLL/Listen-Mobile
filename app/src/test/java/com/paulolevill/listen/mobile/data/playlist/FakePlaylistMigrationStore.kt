@@ -25,8 +25,15 @@ class FakePlaylistMigrationStore : PlaylistMigrationStore {
     var saveCalls = 0
         private set
 
+    val loadThreads = mutableListOf<String>()
+
+    val saveThreads = mutableListOf<String>()
+
     /** Simula commit() não confirmado: a próxima escrita falha e envenena a instância. */
     var failSave = false
+
+    /** Simula falha somente na chamada de gravação de número informado (1-based). */
+    var failSaveAtCall: Int? = null
 
     /** Simula payload persistido ilegível: a leitura devolve Corrupted. */
     var corrupted = false
@@ -35,6 +42,7 @@ class FakePlaylistMigrationStore : PlaylistMigrationStore {
 
     override fun loadRun(): MigrationLoadResult {
         loadCalls++
+        loadThreads += Thread.currentThread().name
 
         if (poisoned) return MigrationLoadResult.Unavailable
         if (corrupted) return MigrationLoadResult.Corrupted
@@ -45,10 +53,11 @@ class FakePlaylistMigrationStore : PlaylistMigrationStore {
 
     override fun saveRun(run: MigrationRun): MigrationSaveResult {
         saveCalls++
+        saveThreads += Thread.currentThread().name
 
         if (poisoned) return MigrationSaveResult.Failed
 
-        if (failSave) {
+        if (failSave || failSaveAtCall == saveCalls) {
             // Em produção a memória pode ou não ter recebido o novo valor
             // (o Android não garante); o fake não modela essa divergência
             // — o que vale é que a instância fica indisponível e o registro

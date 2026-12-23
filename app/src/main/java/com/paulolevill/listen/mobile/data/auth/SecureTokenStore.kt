@@ -12,6 +12,10 @@ import java.util.Base64
  * A decisão de expiração (expiresAtUtc < agora) não pertence ao
  * armazenamento: quem consome o [TokenStore] (AuthSession, Fase B3)
  * decide o que fazer com a sessão carregada.
+ *
+ * Limpeza: remove primeiro a chave criptográfica e depois o payload.
+ * Se a remoção da chave for confirmada, um payload residual é inútil;
+ * se o payload for removido, uma chave remanescente fica órfã.
  */
 class SecureTokenStore(
     private val cipher: TokenCipher,
@@ -21,10 +25,27 @@ class SecureTokenStore(
     private val json = Json { ignoreUnknownKeys = true }
 
     override fun save(session: StoredAuthSession) {
-        val payload = json.encodeToString(StoredAuthSession.serializer(), session)
-        val encrypted = cipher.encrypt(payload.toByteArray(Charsets.UTF_8))
+        val encoded = try {
+            val payload = json.encodeToString(StoredAuthSession.serializer(), session)
+            val encrypted = cipher.encrypt(payload.toByteArray(Charsets.UTF_8))
+            Base64.getEncoder().encodeToString(encrypted)
+        } catch (e: Exception) {
+            throw TokenPersistenceException(
+                "Falha ao preparar a sessão para gravação.",
+                e
+            )
+        }
 
-        storage.write(Base64.getEncoder().encodeToString(encrypted))
+        try {
+            storage.write(encoded)
+        } catch (e: TokenPersistenceException) {
+            throw e
+        } catch (e: Exception) {
+            throw TokenPersistenceException(
+                "Falha ao gravar a sessão no armazenamento.",
+                e
+            )
+        }
     }
 
     override fun load(): StoredAuthSession? {
@@ -48,18 +69,38 @@ class SecureTokenStore(
         }
     }
 
-    override fun clear() {
-        try {
-            storage.clear()
-        } catch (_: Exception) {
-            // O payload é considerado irrecuperável; segue para apagar a chave.
-        }
-
-        try {
+    override fun clear(): RemovalResult {
+        // A chave vem primeiro: um crash após removê-la deixa apenas um
+        // payload indescritível, nunca uma credencial recuperável.
+        val keyResult = try {
             cipher.deleteKey()
         } catch (_: Exception) {
-            // Best-effort: falha ao apagar a chave não pode quebrar o logout.
+            RemovalResult.INDETERMINATE
         }
+
+        // A limpeza do payload é sempre tentada, mesmo que a chave tenha
+        // falhado, para que qualquer uma das camadas possa invalidar a
+        // credencial anterior.
+        val payloadResult = try {
+            storage.clear()
+        } catch (_: Exception) {
+            RemovalResult.INDETERMINATE
+        }
+
+        return aggregateClearResult(keyResult, payloadResult)
+    }
+
+    private fun aggregateClearResult(
+        keyResult: RemovalResult,
+        payloadResult: RemovalResult
+    ): RemovalResult = when {
+        keyResult == RemovalResult.CONFIRMED ||
+            payloadResult == RemovalResult.CONFIRMED -> RemovalResult.CONFIRMED
+
+        keyResult == RemovalResult.INDETERMINATE ||
+            payloadResult == RemovalResult.INDETERMINATE -> RemovalResult.INDETERMINATE
+
+        else -> RemovalResult.FAILED
     }
 
     companion object {

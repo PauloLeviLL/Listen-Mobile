@@ -23,12 +23,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.lifecycleScope
 import com.paulolevill.listen.mobile.data.auth.AuthSession
 import com.paulolevill.listen.mobile.data.auth.SecureTokenStore
 import com.paulolevill.listen.mobile.data.settings.SettingsRepository
 import com.paulolevill.listen.mobile.ui.components.AmbientBackground
 import com.paulolevill.listen.mobile.ui.player.PlayerScreen
 import com.paulolevill.listen.mobile.ui.theme.ListenTheme
+import kotlinx.coroutines.launch
 
 private val StatusBarBackground = Color(0xFF141416)
 
@@ -39,9 +41,12 @@ class MainActivity : ComponentActivity() {
 
         // Sessão de autenticação: inicialização única por criação de
         // activity, antes da composição — nunca durante recomposições.
-        // A restauração é local: rede indisponível não afeta a sessão.
+        // initialize() não faz I/O; a restauração local é serializada no
+        // executor dedicado fora da main thread.
         AuthSession.initialize(SecureTokenStore.create(applicationContext))
-        AuthSession.restore()
+        lifecycleScope.launch {
+            AuthSession.restoreAwaiting()
+        }
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(

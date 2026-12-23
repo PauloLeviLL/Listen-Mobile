@@ -51,6 +51,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.paulolevill.listen.mobile.data.auth.AuthResult
 import com.paulolevill.listen.mobile.data.auth.AuthSession
 import com.paulolevill.listen.mobile.data.remote.ApiClient
 import com.paulolevill.listen.mobile.data.remote.ApiResult
@@ -312,19 +313,28 @@ fun AuthScreen(
                                 isSubmitting = false
 
                                 when (result) {
-                                    is ApiResult.Success -> onAuthenticated()
+                                    is AuthResult.Success -> onAuthenticated()
 
-                                    is ApiResult.HttpError -> errorMessage =
-                                        result.apiMessage ?: fallbackMessage(mode)
+                                    is AuthResult.RequestFailure -> errorMessage =
+                                        when (val error = result.error) {
+                                            is ApiResult.HttpError ->
+                                                error.apiMessage ?: fallbackMessage(mode)
 
-                                    is ApiResult.NetworkError -> errorMessage =
-                                        "Sem conexão com a internet. Verifique sua conexão e tente novamente."
+                                            is ApiResult.NetworkError ->
+                                                "Sem conexão com a internet. Verifique sua conexão e tente novamente."
 
-                                    is ApiResult.Timeout -> errorMessage =
-                                        "A conexão demorou demais. Tente novamente."
+                                            is ApiResult.Timeout ->
+                                                "A conexão demorou demais. Tente novamente."
 
-                                    is ApiResult.InvalidResponse -> errorMessage =
-                                        "Resposta inválida do servidor."
+                                            is ApiResult.InvalidResponse ->
+                                                "Resposta inválida do servidor."
+
+                                            is ApiResult.Success ->
+                                                "Resposta inválida do servidor."
+                                        }
+
+                                    AuthResult.PersistenceFailure -> errorMessage =
+                                        "Não foi possível salvar sua sessão com segurança. Tente novamente."
                                 }
                             }
                         }

@@ -238,6 +238,14 @@ fun HomeScreen(
                         Toast.LENGTH_SHORT
                     )
                     .show()
+
+                AuthEvent.SessionNotPersisted -> Toast
+                    .makeText(
+                        context,
+                        "Sessão ativa apenas em memória. Não foi possível salvar seus dados de acesso.",
+                        Toast.LENGTH_LONG
+                    )
+                    .show()
             }
         }
     }
@@ -784,7 +792,9 @@ fun HomeScreen(
                     TextButton(
                         onClick = {
                             showLogoutConfirm = false
-                            AuthSession.logout()
+                            homeCoroutineScope.launch {
+                                AuthSession.logoutAwaiting()
+                            }
                         }
                     ) {
                         Text(

@@ -18,8 +18,36 @@ data class StoredAuthSession(
     val user: UserProfileResponse
 )
 
+/**
+ * Resultado de uma operação de remoção de material sensível.
+ *
+ * [CONFIRMED] significa que a ausência do material foi confirmada.
+ * [FAILED] significa que a operação não confirmou remoção e não há
+ * evidência de efeito parcial. [INDETERMINATE] significa que a operação
+ * foi tentada mas o resultado não pôde ser confirmado.
+ */
+enum class RemovalResult {
+    CONFIRMED,
+    FAILED,
+    INDETERMINATE
+}
+
+/**
+ * Lançada quando uma operação de persistência não pôde ser confirmada
+ * de forma durável.
+ */
+class TokenPersistenceException(
+    message: String,
+    cause: Throwable? = null
+) : Exception(message, cause)
+
 interface TokenStore {
 
+    /**
+     * Persiste a sessão. Só retorna normalmente quando a gravação foi
+     * confirmada de forma durável; caso contrário lança
+     * [TokenPersistenceException].
+     */
     fun save(session: StoredAuthSession)
 
     /**
@@ -29,11 +57,15 @@ interface TokenStore {
     fun load(): StoredAuthSession?
 
     /**
-     * Remove o payload e, best-effort, a chave criptográfica.
-     * Nunca lança exceção: o logout não pode falhar por problemas
-     * de armazenamento.
+     * Remoção fail-closed: tenta remover o material criptográfico antes
+     * do payload. Nunca lança exceção: o logout não pode falhar por
+     * problemas de armazenamento.
+     *
+     * O retorno [RemovalResult.CONFIRMED] indica que a credencial
+     * anterior não pode mais ser restaurada (chave ou payload teve
+     * ausência confirmada), não necessariamente que ambos sumiram.
      */
-    fun clear()
+    fun clear(): RemovalResult
 }
 
 /**
@@ -47,10 +79,11 @@ interface TokenCipher {
     fun decrypt(ciphertext: ByteArray): ByteArray
 
     /**
-     * Remove o material de chave, se existir. Best-effort: falhas
-     * não devem impedir o [TokenStore.clear].
+     * Remove o material de chave, se existir, e informa se a ausência
+     * foi confirmada. Falhas não devem ser ocultadas: o resultado deve
+     * refletir [RemovalResult.FAILED] ou [RemovalResult.INDETERMINATE].
      */
-    fun deleteKey()
+    fun deleteKey(): RemovalResult
 }
 
 /**
@@ -61,7 +94,15 @@ interface TokenStorage {
 
     fun read(): String?
 
+    /**
+     * Grava o payload. Só retorna normalmente depois de a escrita ser
+     * confirmada em disco; caso contrário lança
+     * [TokenPersistenceException].
+     */
     fun write(value: String)
 
-    fun clear()
+    /**
+     * Remove o payload e informa se a ausência foi confirmada.
+     */
+    fun clear(): RemovalResult
 }

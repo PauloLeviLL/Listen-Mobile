@@ -1,6 +1,7 @@
 package com.paulolevill.listen.mobile.data.auth
 
 import com.paulolevill.listen.mobile.data.remote.dto.UserProfileResponse
+import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -30,10 +31,10 @@ class AuthSessionRestoreTest {
     }
 
     @Test
-    fun restore_validSession_publishesLoggedIn() {
+    fun restore_validSession_publishesLoggedIn() = runTest {
         tokenStore.save(validSession(token = "jwt-restored"))
 
-        AuthSession.restore()
+        AuthSession.restoreAwaiting()
 
         assertTrue(AuthSession.isLoggedIn)
 
@@ -44,8 +45,8 @@ class AuthSessionRestoreTest {
     }
 
     @Test
-    fun restore_withoutSession_publishesLoggedOut() {
-        AuthSession.restore()
+    fun restore_withoutSession_publishesLoggedOut() = runTest {
+        AuthSession.restoreAwaiting()
 
         assertEquals(AuthUiState.LoggedOut, AuthSession.state.value)
         assertFalse(AuthSession.isLoggedIn)
@@ -53,12 +54,12 @@ class AuthSessionRestoreTest {
     }
 
     @Test
-    fun restore_expiredSession_clearsStoreAndPublishesLoggedOut() {
+    fun restore_expiredSession_clearsStoreAndPublishesLoggedOut() = runTest {
         tokenStore.save(
             validSession(token = "jwt-expired").copy(expiresAtUtc = 1L)
         )
 
-        AuthSession.restore()
+        AuthSession.restoreAwaiting()
 
         assertEquals(AuthUiState.LoggedOut, AuthSession.state.value)
         assertNull(tokenStore.stored)
@@ -67,10 +68,10 @@ class AuthSessionRestoreTest {
     }
 
     @Test
-    fun restore_blankToken_clearsStoreAndPublishesLoggedOut() {
+    fun restore_blankToken_clearsStoreAndPublishesLoggedOut() = runTest {
         tokenStore.save(validSession(token = ""))
 
-        AuthSession.restore()
+        AuthSession.restoreAwaiting()
 
         assertEquals(AuthUiState.LoggedOut, AuthSession.state.value)
         assertNull(tokenStore.stored)
@@ -79,26 +80,26 @@ class AuthSessionRestoreTest {
     }
 
     @Test
-    fun restore_corruptedStorage_publishesLoggedOut() {
+    fun restore_corruptedStorage_publishesLoggedOut() = runTest {
         // Simula armazenamento corrompido: o load lança e o restore
         // trata como ausência de sessão (o SecureTokenStore real já
         // auto-limpa payload inválido; ver SecureTokenStoreTest).
         tokenStore.throwOnLoad = true
 
-        AuthSession.restore()
+        AuthSession.restoreAwaiting()
 
         assertEquals(AuthUiState.LoggedOut, AuthSession.state.value)
         assertNull(AuthSession.currentTokenOrNull())
     }
 
     @Test
-    fun restore_withNetworkUnavailable_preservesValidSession() {
+    fun restore_withNetworkUnavailable_preservesValidSession() = runTest {
         tokenStore.save(validSession(token = "jwt-offline"))
 
         // Simula rede indisponível: servidor desligado.
         server.shutdown()
 
-        AuthSession.restore()
+        AuthSession.restoreAwaiting()
 
         // Falha de rede não pode declarar a sessão expirada.
         assertTrue(AuthSession.isLoggedIn)
@@ -107,10 +108,10 @@ class AuthSessionRestoreTest {
     }
 
     @Test
-    fun restore_makesNoNetworkCalls() {
+    fun restore_makesNoNetworkCalls() = runTest {
         tokenStore.save(validSession(token = "jwt-local-only"))
 
-        AuthSession.restore()
+        AuthSession.restoreAwaiting()
 
         assertTrue(AuthSession.isLoggedIn)
         // A restauração é puramente local: nenhuma requisição HTTP.
@@ -118,7 +119,7 @@ class AuthSessionRestoreTest {
     }
 
     @Test
-    fun repeatedInitializeAndRestore_cycles_stayLoggedIn() {
+    fun repeatedInitializeAndRestore_cycles_stayLoggedIn() = runTest {
         tokenStore.save(validSession(token = "jwt-cycle"))
 
         // Simula recriações de activity (rotação): o ciclo
@@ -128,7 +129,7 @@ class AuthSessionRestoreTest {
             AuthSession.initialize(tokenStore)
             assertEquals(AuthUiState.Unknown, AuthSession.state.value)
 
-            AuthSession.restore()
+            AuthSession.restoreAwaiting()
         }
 
         assertTrue(AuthSession.isLoggedIn)

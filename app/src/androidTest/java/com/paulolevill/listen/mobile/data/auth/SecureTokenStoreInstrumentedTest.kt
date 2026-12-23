@@ -5,8 +5,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.paulolevill.listen.mobile.data.remote.dto.UserProfileResponse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.security.KeyStore
@@ -74,7 +77,25 @@ class SecureTokenStoreInstrumentedTest {
 
         assertNull(result)
 
+        // A tentativa de leitura sem chave não pode recriar o alias.
+        assertFalse(keyStore.containsAlias(KeystoreTokenCipher.DEFAULT_KEY_ALIAS))
+        assertNull(SharedPreferencesTokenStorage(context).read())
+
         SecureTokenStore.create(context).clear()
+    }
+
+    @Test
+    fun decrypt_withMissingKey_doesNotCreateKey() {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        SecureTokenStore.create(context).clear()
+        assertFalse(keyStore.containsAlias(KeystoreTokenCipher.DEFAULT_KEY_ALIAS))
+
+        val cipher = KeystoreTokenCipher()
+        assertThrows(IllegalStateException::class.java) {
+            cipher.decrypt(ByteArray(12 + 16))
+        }
+
+        assertFalse(keyStore.containsAlias(KeystoreTokenCipher.DEFAULT_KEY_ALIAS))
     }
 
     @Test
@@ -83,10 +104,23 @@ class SecureTokenStoreInstrumentedTest {
         store.clear()
         store.save(sampleSession("token-c"))
 
-        store.clear()
+        val result = store.clear()
 
+        assertEquals(RemovalResult.CONFIRMED, result)
         assertNull(SecureTokenStore.create(context).load())
         assertNull(SharedPreferencesTokenStorage(context).read())
+
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        assertFalse(keyStore.containsAlias(KeystoreTokenCipher.DEFAULT_KEY_ALIAS))
+    }
+
+    @Test
+    fun deleteKey_returnsConfirmed_whenAliasIsAbsent() {
+        SecureTokenStore.create(context).clear()
+
+        val result = KeystoreTokenCipher().deleteKey()
+
+        assertTrue(result == RemovalResult.CONFIRMED)
     }
 
     private fun sampleSession(token: String) = StoredAuthSession(

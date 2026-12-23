@@ -12,6 +12,12 @@ import kotlinx.coroutines.CompletableDeferred
  */
 class FakeRemotePlaylistSource : RemotePlaylistSource {
 
+    /** Ordem das operações remotas observadas neste fake. */
+    val operationOrder: MutableList<String> = mutableListOf()
+
+    /** Hook opcional chamado no início de cada operação (para checar ordem). */
+    var onOperation: ((String) -> Unit)? = null
+
     var playlistsResult: ApiResult<List<Playlist>> = ApiResult.Success(emptyList())
 
     var detailResult: ApiResult<RemotePlaylistDetail> = ApiResult.Success(
@@ -24,6 +30,9 @@ class FakeRemotePlaylistSource : RemotePlaylistSource {
     var createResult: ApiResult<Playlist> = ApiResult.Success(
         Playlist(id = "created", name = "Criada", createdAt = 0L, isRemote = true)
     )
+
+    /** Respostas sequenciais opcionais para createPlaylist; vazio usa [createResult]. */
+    val createResultsQueue: ArrayDeque<ApiResult<Playlist>> = ArrayDeque()
 
     var renameResult: ApiResult<Playlist> = ApiResult.Success(
         Playlist(id = "renamed", name = "Renomeada", createdAt = 0L, isRemote = true)
@@ -73,6 +82,7 @@ class FakeRemotePlaylistSource : RemotePlaylistSource {
 
     override suspend fun getPlaylists(): ApiResult<List<Playlist>> {
         getPlaylistsCalls++
+        recordOperation("getPlaylists")
         playlistsGate?.await()
         return playlistsResult
     }
@@ -80,6 +90,7 @@ class FakeRemotePlaylistSource : RemotePlaylistSource {
     override suspend fun getPlaylistDetail(playlistId: String): ApiResult<RemotePlaylistDetail> {
         getPlaylistDetailCalls++
         lastDetailPlaylistId = playlistId
+        recordOperation("getPlaylistDetail:$playlistId")
         detailGate?.await()
         return detailResult
     }
@@ -87,14 +98,20 @@ class FakeRemotePlaylistSource : RemotePlaylistSource {
     override suspend fun createPlaylist(name: String): ApiResult<Playlist> {
         createPlaylistCalls++
         lastCreateName = name
+        recordOperation("createPlaylist:$name")
         createGate?.await()
-        return createResult
+        return if (createResultsQueue.isNotEmpty()) {
+            createResultsQueue.removeFirst()
+        } else {
+            createResult
+        }
     }
 
     override suspend fun renamePlaylist(id: String, newName: String): ApiResult<Playlist> {
         renamePlaylistCalls++
         lastRenameId = id
         lastRenameName = newName
+        recordOperation("renamePlaylist:$id")
         renameGate?.await()
         return renameResult
     }
@@ -102,7 +119,13 @@ class FakeRemotePlaylistSource : RemotePlaylistSource {
     override suspend fun deletePlaylist(id: String): ApiResult<Unit> {
         deletePlaylistCalls++
         lastDeleteId = id
+        recordOperation("deletePlaylist:$id")
         deleteGate?.await()
         return deleteResult
+    }
+
+    private fun recordOperation(operation: String) {
+        operationOrder += operation
+        onOperation?.invoke(operation)
     }
 }

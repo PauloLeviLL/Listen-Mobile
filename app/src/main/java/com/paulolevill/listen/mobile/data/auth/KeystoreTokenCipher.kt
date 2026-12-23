@@ -16,6 +16,9 @@ import javax.crypto.spec.GCMParameterSpec
  * app e do dispositivo. A chave nunca é transferida em backups (o Keystore
  * não faz backup) e o payload é excluído das regras de backup (decisão D5).
  *
+ * Inicialização lazy: a construção do objeto não acessa o Android Keystore.
+ * Operações criptográficas devem executar fora da main thread.
+ *
  * Configurações importantes:
  * - setUserAuthenticationRequired(false): restaurar a sessão não exige
  *   biometria/PIN.
@@ -26,8 +29,10 @@ class KeystoreTokenCipher(
     private val keyAlias: String = DEFAULT_KEY_ALIAS
 ) : TokenCipher {
 
-    private val keyStore: KeyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply {
-        load(null)
+    private val keyStore: KeyStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        KeyStore.getInstance(ANDROID_KEYSTORE).apply {
+            load(null)
+        }
     }
 
     override fun encrypt(plaintext: ByteArray): ByteArray {
@@ -51,19 +56,43 @@ class KeystoreTokenCipher(
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(
             Cipher.DECRYPT_MODE,
-            getOrCreateKey(),
+            getExistingKey(),
             GCMParameterSpec(TAG_LENGTH_BITS, iv)
         )
 
         return cipher.doFinal(payload)
     }
 
-    override fun deleteKey() {
-        if (keyStore.containsAlias(keyAlias)) {
+    override fun deleteKey(): RemovalResult {
+        val existed = try {
+            keyStore.containsAlias(keyAlias)
+        } catch (_: Exception) {
+            return RemovalResult.FAILED
+        }
+
+        if (!existed) return RemovalResult.CONFIRMED
+
+        try {
             keyStore.deleteEntry(keyAlias)
+        } catch (_: Exception) {
+            return RemovalResult.INDETERMINATE
+        }
+
+        return try {
+            if (!keyStore.containsAlias(keyAlias)) {
+                RemovalResult.CONFIRMED
+            } else {
+                RemovalResult.FAILED
+            }
+        } catch (_: Exception) {
+            RemovalResult.INDETERMINATE
         }
     }
 
+    /**
+     * Cria a chave apenas para criptografar. A descriptografia nunca pode
+     * gerar uma chave nova para tentar abrir um payload antigo.
+     */
     private fun getOrCreateKey(): SecretKey {
         val existing = keyStore.getKey(keyAlias, null) as? SecretKey
 
@@ -89,6 +118,12 @@ class KeystoreTokenCipher(
 
         return keyGenerator.generateKey()
     }
+
+    private fun getExistingKey(): SecretKey =
+        keyStore.getKey(keyAlias, null) as? SecretKey
+            ?: throw IllegalStateException(
+                "Chave de criptografia da sessão ausente no Android Keystore."
+            )
 
     companion object {
         const val DEFAULT_KEY_ALIAS = "listen_auth_token_key"
