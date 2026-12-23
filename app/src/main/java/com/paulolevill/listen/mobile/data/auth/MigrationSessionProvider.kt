@@ -30,6 +30,32 @@ class MigrationSessionProvider(
         AuthSession.captureSnapshot(nowMillis())
 
     /**
+     * Inicia uma sessão de execução vinculada à conta informada.
+     *
+     * Captura o snapshot de [AuthSession] uma única vez; a sessão emitirá
+     * contextos de operação independentes, todos derivados deste snapshot.
+     * Rejeita ausência de sessão, usuário-alvo divergente e nonce inválido.
+     */
+    fun createExecutionSession(targetUserId: String): MigrationExecutionSession {
+        if (targetUserId.isBlank()) {
+            throw MigrationAuthException(MigrationAuthFailure.TARGET_USER_MISMATCH)
+        }
+
+        val snapshot = AuthSession.captureSnapshot(nowMillis())
+            ?: throw MigrationAuthException(MigrationAuthFailure.NO_SESSION)
+        if (snapshot.userId != targetUserId) {
+            throw MigrationAuthException(MigrationAuthFailure.TARGET_USER_MISMATCH)
+        }
+
+        return MigrationExecutionSession(
+            targetUserId = targetUserId,
+            executionNonce = nextNonce(),
+            snapshot = snapshot,
+            provider = this
+        )
+    }
+
+    /**
      * Cria um contexto vinculado a uma operação específica.
      *
      * Rejeita ausência de sessão, usuário-alvo divergente e parâmetros
@@ -56,23 +82,59 @@ class MigrationSessionProvider(
             throw MigrationAuthException(MigrationAuthFailure.TARGET_USER_MISMATCH)
         }
 
+        val nonce = nextNonce()
+
+        return contextFor(
+            snapshot = snapshot,
+            executionNonce = nonce,
+            operationNonce = nonce,
+            operationType = operationType,
+            localPlaylistId = localPlaylistId
+        )
+    }
+
+    internal fun nextNonce(): String {
         val nonce = nonceGenerator()
         if (nonce.isBlank()) {
             throw MigrationAuthException(MigrationAuthFailure.INVALID_CONTEXT)
         }
-
-        return MigrationAuthContext(
-            targetUserId = targetUserId,
-            startedAtUtc = now,
-            executionNonce = nonce,
-            operationType = operationType,
-            localPlaylistId = localPlaylistId,
-            snapshot = snapshot,
-            owner = owner
-        )
+        return nonce
     }
 
+    internal fun contextFor(
+        snapshot: AuthSessionSnapshot,
+        executionNonce: String,
+        operationNonce: String,
+        operationType: MigrationOperationType,
+        localPlaylistId: String?
+    ): MigrationAuthContext = MigrationAuthContext(
+        targetUserId = snapshot.userId,
+        startedAtUtc = snapshot.capturedAtUtc,
+        executionNonce = executionNonce,
+        operationNonce = operationNonce,
+        operationType = operationType,
+        localPlaylistId = localPlaylistId,
+        snapshot = snapshot,
+        owner = owner
+    )
+
     internal fun currentTimeMillis(): Long = nowMillis()
+
+    internal fun snapshotFailure(
+        snapshot: AuthSessionSnapshot,
+        nowMillis: Long
+    ): MigrationAuthFailure? {
+        if (nowMillis < snapshot.capturedAtUtc) {
+            return MigrationAuthFailure.INVALID_CONTEXT
+        }
+        if (nowMillis - snapshot.capturedAtUtc > contextTtlMillis) {
+            return MigrationAuthFailure.CONTEXT_EXPIRED
+        }
+        if (!AuthSession.isSnapshotCurrent(snapshot, nowMillis)) {
+            return MigrationAuthFailure.SESSION_CHANGED
+        }
+        return null
+    }
 
     internal fun failureFor(
         context: MigrationAuthContext,
@@ -84,20 +146,12 @@ class MigrationSessionProvider(
         if (context.targetUserId != context.snapshot.userId ||
             context.startedAtUtc != context.snapshot.capturedAtUtc ||
             context.executionNonce.isBlank() ||
+            context.operationNonce.isBlank() ||
             context.localPlaylistId?.isBlank() == true
         ) {
             return MigrationAuthFailure.INVALID_CONTEXT
         }
-        if (nowMillis < context.startedAtUtc) {
-            return MigrationAuthFailure.INVALID_CONTEXT
-        }
-        if (nowMillis - context.startedAtUtc > contextTtlMillis) {
-            return MigrationAuthFailure.CONTEXT_EXPIRED
-        }
-        if (!AuthSession.isSnapshotCurrent(context.snapshot, nowMillis)) {
-            return MigrationAuthFailure.SESSION_CHANGED
-        }
-        return null
+        return snapshotFailure(context.snapshot, nowMillis)
     }
 
     companion object {

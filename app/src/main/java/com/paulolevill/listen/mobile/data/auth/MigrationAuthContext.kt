@@ -26,7 +26,8 @@ class MigrationAuthContext internal constructor(
     val operationType: MigrationOperationType,
     val localPlaylistId: String?,
     val snapshot: AuthSessionSnapshot,
-    internal val owner: Any
+    internal val owner: Any,
+    val operationNonce: String = executionNonce
 ) {
 
     init {
@@ -45,6 +46,9 @@ class MigrationAuthContext internal constructor(
         require(executionNonce.isNotBlank()) {
             "Contexto de migração sem identificador único de execução."
         }
+        require(operationNonce.isNotBlank()) {
+            "Contexto de migração sem identificador único de operação."
+        }
         require(localPlaylistId == null || localPlaylistId.isNotBlank()) {
             "Contexto de migração com playlist local inválida."
         }
@@ -57,6 +61,7 @@ class MigrationAuthContext internal constructor(
             targetUserId == other.targetUserId &&
             startedAtUtc == other.startedAtUtc &&
             executionNonce == other.executionNonce &&
+            operationNonce == other.operationNonce &&
             operationType == other.operationType &&
             localPlaylistId == other.localPlaylistId &&
             snapshot.userId == other.snapshot.userId &&
@@ -71,6 +76,7 @@ class MigrationAuthContext internal constructor(
         result = 31 * result + targetUserId.hashCode()
         result = 31 * result + startedAtUtc.hashCode()
         result = 31 * result + executionNonce.hashCode()
+        result = 31 * result + operationNonce.hashCode()
         result = 31 * result + operationType.hashCode()
         result = 31 * result + (localPlaylistId?.hashCode() ?: 0)
         result = 31 * result + snapshot.userId.hashCode()
@@ -87,6 +93,7 @@ class MigrationAuthContext internal constructor(
             "localPlaylistId=$localPlaylistId, " +
             "startedAtUtc=$startedAtUtc, " +
             "executionNonce=$executionNonce, " +
+            "operationNonce=$operationNonce, " +
             "sessionGeneration=${snapshot.sessionGeneration}, " +
             "configEpoch=${snapshot.configEpoch})"
 }
