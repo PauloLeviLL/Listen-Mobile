@@ -46,17 +46,17 @@ class FilePlaylistMigrationBackupTest {
 
     @Test
     fun ensureBackup_sidecarContainsSha256_knownVector() {
-        // Vetor SHA-256 conhecido publicamente para "abc": valida o
-        // algoritmo contra uma verdade externa, não contra a própria
-        // implementação.
-        val source = FakeMigrationBackupSource("abc")
+        // Vetor SHA-256 conhecido publicamente para "[]" (snapshot local
+        // vazio semanticamente válido): valida o algoritmo contra uma
+        // verdade externa, não contra a própria implementação.
+        val source = FakeMigrationBackupSource("[]")
         val store = FakeMigrationBackupFileStore()
         val backup = FilePlaylistMigrationBackup(source, store)
 
         backup.ensureBackup()
 
         assertEquals(
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
             store.sidecarText
         )
     }
@@ -97,7 +97,7 @@ class FilePlaylistMigrationBackupTest {
     @Test
     fun ensureBackup_secondAttemptAfterCreation_reusesWithoutNewWrites() {
         val store = FakeMigrationBackupFileStore()
-        val backup = FilePlaylistMigrationBackup(FakeMigrationBackupSource("abc"), store)
+        val backup = FilePlaylistMigrationBackup(FakeMigrationBackupSource("[]"), store)
 
         assertEquals(MigrationBackupResult.Created, backup.ensureBackup())
         val firstBytes = store.backupBytes
@@ -118,7 +118,7 @@ class FilePlaylistMigrationBackupTest {
     @Test
     fun ensureBackup_modifiedBackupContent_isInconsistentAndPreserved() {
         val store = FakeMigrationBackupFileStore()
-        val backup = FilePlaylistMigrationBackup(FakeMigrationBackupSource("abc"), store)
+        val backup = FilePlaylistMigrationBackup(FakeMigrationBackupSource("[]"), store)
         assertEquals(MigrationBackupResult.Created, backup.ensureBackup())
 
         // Conteúdo do arquivo alterado depois da criação: o hash
@@ -219,8 +219,8 @@ class FilePlaylistMigrationBackupTest {
         // divergência de hash: o vetor conhecido continua o mesmo.
         val store = seededValidStore()
         store.sidecarText =
-            "  BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD\n"
-        val backup = FilePlaylistMigrationBackup(FakeMigrationBackupSource("abc"), store)
+            "  4F53CDA18C2BAA0C0354BB5F9A3ECBE5ED12AB4D8E11BA873C2F11161202B945\n"
+        val backup = FilePlaylistMigrationBackup(FakeMigrationBackupSource("[]"), store)
 
         assertEquals(MigrationBackupResult.Reused, backup.ensureBackup())
     }
@@ -258,7 +258,7 @@ class FilePlaylistMigrationBackupTest {
     @Test
     fun ensureBackup_backupWriteFailure_isFailed() {
         val store = FakeMigrationBackupFileStore(backupWritable = false)
-        val backup = FilePlaylistMigrationBackup(FakeMigrationBackupSource("abc"), store)
+        val backup = FilePlaylistMigrationBackup(FakeMigrationBackupSource("[]"), store)
 
         assertEquals(
             MigrationBackupResult.Failed(MigrationBackupFailure.BACKUP_WRITE_FAILED),
@@ -270,7 +270,7 @@ class FilePlaylistMigrationBackupTest {
     @Test
     fun ensureBackup_sidecarWriteFailure_isFailed_andNextAttemptSeesPartialState() {
         val store = FakeMigrationBackupFileStore(sidecarWritable = false)
-        val backup = FilePlaylistMigrationBackup(FakeMigrationBackupSource("abc"), store)
+        val backup = FilePlaylistMigrationBackup(FakeMigrationBackupSource("[]"), store)
 
         val first = backup.ensureBackup()
 
@@ -579,15 +579,88 @@ class FilePlaylistMigrationBackupTest {
     }
 
     // -------------------------------------------------------------------------
+    // Conteúdo semanticamente inválido (checksum não basta)
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun ensureBackup_invalidLocalSnapshotContent_failsWithoutWritingArtifacts() {
+        listOf(
+            "{not json",
+            """[{"id":"","name":"A","createdAt":1,"coverId":null,"isPublic":true}]""",
+            """[{"id":"dup","name":"A","createdAt":1,"coverId":null,"isPublic":true},""" +
+                """{"id":"dup","name":"B","createdAt":2,"coverId":null,"isPublic":true}]""",
+            """[{"id":"l1","name":"   ","createdAt":1,"coverId":null,"isPublic":true}]"""
+        ).forEach { invalidJson ->
+            val store = FakeMigrationBackupFileStore()
+            val source = FakeMigrationBackupSource(invalidJson)
+            val backup = FilePlaylistMigrationBackup(source, store)
+
+            assertEquals(
+                "Conteúdo inválido: $invalidJson",
+                MigrationBackupResult.Failed(MigrationBackupFailure.CONTENT_INVALID),
+                backup.ensureBackup()
+            )
+            assertNull(store.backupBytes)
+            assertNull(store.sidecarText)
+            assertEquals(0, store.writeBackupCalls)
+            assertEquals(0, store.writeSidecarCalls)
+            assertEquals(invalidJson, source.json)
+        }
+    }
+
+    @Test
+    fun ensureBackup_validChecksumWithSemanticallyInvalidContent_isInconsistentAndPreserved() {
+        val invalidJson = """[{"id":"dup","name":"A","createdAt":1,"coverId":null,"isPublic":true},""" +
+            """{"id":"dup","name":"B","createdAt":2,"coverId":null,"isPublic":true}]"""
+        val store = seededValidStoreForJson(invalidJson)
+        val originalBytes = store.backupBytes!!.copyOf()
+        val originalSidecar = store.sidecarText
+        val backup = FilePlaylistMigrationBackup(
+            FakeMigrationBackupSource("ignorado"),
+            store
+        )
+
+        assertEquals(
+            MigrationBackupResult.Inconsistent(MigrationBackupFailure.CONTENT_INVALID),
+            backup.ensureBackup()
+        )
+        assertArrayEquals(originalBytes, store.backupBytes)
+        assertEquals(originalSidecar, store.sidecarText)
+        assertEquals(0, store.writeBackupCalls)
+        assertEquals(0, store.writeSidecarCalls)
+    }
+
+    @Test
+    fun readVerifiedBackup_validChecksumWithSemanticallyInvalidContent_isInconsistentAndPreserved() {
+        val invalidJson = """[{"id":"l1","name":"   ","createdAt":1,"coverId":null,"isPublic":true}]"""
+        val store = seededValidStoreForJson(invalidJson)
+        val originalBytes = store.backupBytes!!.copyOf()
+        val originalSidecar = store.sidecarText
+        val backup = FilePlaylistMigrationBackup(
+            FakeMigrationBackupSource("ignorado"),
+            store
+        )
+
+        assertEquals(
+            MigrationBackupReadResult.Inconsistent(MigrationBackupFailure.CONTENT_INVALID),
+            backup.readVerifiedBackup()
+        )
+        assertArrayEquals(originalBytes, store.backupBytes)
+        assertEquals(originalSidecar, store.sidecarText)
+        assertEquals(0, store.writeBackupCalls)
+        assertEquals(0, store.writeSidecarCalls)
+    }
+
+    // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
 
-    /** Par válido pré-existente: conteúdo "abc" + hash SHA-256 conhecido. */
+    /** Par válido pré-existente: snapshot vazio "[]" + hash SHA-256 conhecido. */
     private fun seededValidStore(): FakeMigrationBackupFileStore {
         val store = FakeMigrationBackupFileStore()
-        store.backupBytes = "abc".toByteArray(Charsets.UTF_8)
+        store.backupBytes = "[]".toByteArray(Charsets.UTF_8)
         store.sidecarText =
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+            "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
         return store
     }
 

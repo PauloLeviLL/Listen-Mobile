@@ -137,7 +137,8 @@ internal class SharedPreferencesMigrationRunStorage(
  *
  * `ignoreUnknownKeys` mantém compatibilidade forward (campos futuros não
  * quebram leituras antigas); campos ausentes usam os defaults do modelo.
- * Um payload ilegível ou com tipo/enum inesperado vira null — nunca lança.
+ * Um payload ilegível, com tipo/enum inesperado ou semanticamente
+ * inconsistente vira null — nunca lança e nunca corrige o conteúdo.
  */
 internal object PlaylistMigrationCodec {
 
@@ -146,10 +147,16 @@ internal object PlaylistMigrationCodec {
     fun encode(run: MigrationRun): String =
         json.encodeToString(MigrationRun.serializer(), run)
 
-    /** Decodifica; retorna null para payload corrompido ou incompatível. */
-    fun decode(raw: String): MigrationRun? = try {
-        json.decodeFromString(MigrationRun.serializer(), raw)
-    } catch (_: SerializationException) {
-        null
+    /**
+     * Decodifica; retorna null para payload corrompido, incompatível ou
+     * estruturalmente válido mas semanticamente inválido.
+     */
+    fun decode(raw: String): MigrationRun? {
+        val decoded = try {
+            json.decodeFromString(MigrationRun.serializer(), raw)
+        } catch (_: SerializationException) {
+            return null
+        }
+        return decoded.takeIf(PlaylistMigrationValidator::isValidRun)
     }
 }

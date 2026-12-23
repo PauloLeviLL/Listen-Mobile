@@ -14,9 +14,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
 
 /**
  * Coordena a migração inicial das playlists locais para a primeira conta
@@ -92,16 +89,29 @@ class PlaylistMigrationCoordinator(
                 MigrationLoadResult.NotFound -> null
                 is MigrationLoadResult.Found -> {
                     val run = loaded.run
+                    if (run.targetUserId.isBlank()) {
+                        return PlaylistMigrationResult.JournalCorrupted
+                    }
                     if (run.targetUserId != userId) {
+                        if (!PlaylistMigrationValidator.isValidRun(run)) {
+                            return PlaylistMigrationResult.JournalCorrupted
+                        }
                         return PlaylistMigrationResult.AccountMismatch
+                    }
+                    if (run.preMigrationSnapshot == null &&
+                        run.status == MigrationRunStatus.IN_PROGRESS &&
+                        run.items.any { it.status != MigrationItemStatus.PENDING } &&
+                        PlaylistMigrationValidator.isValidRun(
+                            run.copy(preMigrationSnapshot = emptyList())
+                        )
+                    ) {
+                        return PlaylistMigrationResult.InvalidState
+                    }
+                    if (!PlaylistMigrationValidator.isValidRun(run)) {
+                        return PlaylistMigrationResult.JournalCorrupted
                     }
                     if (run.status == MigrationRunStatus.COMPLETED) {
                         return PlaylistMigrationResult.AlreadyCompleted
-                    }
-                    if (run.preMigrationSnapshot == null &&
-                        run.items.any { it.status != MigrationItemStatus.PENDING }
-                    ) {
-                        return PlaylistMigrationResult.InvalidState
                     }
                     run
                 }
@@ -218,6 +228,9 @@ class PlaylistMigrationCoordinator(
             }
 
             val run = loaded.run
+            if (!PlaylistMigrationValidator.isValidRun(run)) {
+                return PlaylistMigrationResult.JournalCorrupted
+            }
             if (run.targetUserId != userId) return PlaylistMigrationResult.AccountMismatch
             if (run.status == MigrationRunStatus.COMPLETED) {
                 return PlaylistMigrationResult.AlreadyCompleted
@@ -284,6 +297,9 @@ class PlaylistMigrationCoordinator(
             }
 
             val run = loaded.run
+            if (!PlaylistMigrationValidator.isValidRun(run)) {
+                return PlaylistMigrationResult.JournalCorrupted
+            }
             if (run.targetUserId != userId) return PlaylistMigrationResult.AccountMismatch
             if (run.status == MigrationRunStatus.COMPLETED) {
                 return PlaylistMigrationResult.AlreadyCompleted
@@ -470,7 +486,7 @@ class PlaylistMigrationCoordinator(
                         val failed = sent.copy(
                             status = MigrationItemStatus.FAILED,
                             remoteId = null,
-                            lastError = CREATE_REJECTED
+                            lastError = PlaylistMigrationValidator.CREATE_REJECTED
                         )
                         run = run
                             .replaceItem(failed)
@@ -609,13 +625,13 @@ class PlaylistMigrationCoordinator(
 
         val coverError = mirrorCover(userId, remoteId, item.coverId)
         val updatedItem = if (coverError == null) {
-            if (item.lastError == COVER_MIRROR_FAILED) {
+            if (item.lastError == PlaylistMigrationValidator.COVER_MIRROR_FAILED) {
                 item.copy(lastError = null)
             } else {
                 item
             }
         } else {
-            item.copy(lastError = COVER_MIRROR_FAILED)
+            item.copy(lastError = PlaylistMigrationValidator.COVER_MIRROR_FAILED)
         }
         if (updatedItem == item) {
             return CoverMirrorOutcome.Applied(run, failed = coverError != null)
@@ -651,7 +667,7 @@ class PlaylistMigrationCoordinator(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: RuntimeException) {
-                COVER_MIRROR_FAILED
+                PlaylistMigrationValidator.COVER_MIRROR_FAILED
             }
         }
     }
@@ -777,26 +793,7 @@ class PlaylistMigrationCoordinator(
         })
 
     private fun decodeLocalPlaylists(json: String): List<LocalMigrationPlaylist>? =
-        try {
-            val decoded = migrationSnapshotJson.decodeFromString<
-                List<LocalMigrationPlaylist>
-            >(json)
-            val normalized = decoded.map {
-                it.copy(
-                    coverId = it.coverId?.takeIf { id ->
-                        id.isNotBlank() && id != "null"
-                    }
-                )
-            }
-            val ids = normalized.map { it.id }
-            if (ids.any { it.isBlank() } || ids.distinct().size != ids.size) {
-                null
-            } else {
-                normalized
-            }
-        } catch (_: SerializationException) {
-            null
-        }
+        LocalPlaylistSnapshotCodec.decode(json)
 
     private sealed interface CoverMirrorOutcome {
         data class Applied(
@@ -810,21 +807,7 @@ class PlaylistMigrationCoordinator(
 
         data object AccountChanged : CoverMirrorOutcome
     }
-
-    private companion object {
-        val migrationSnapshotJson = Json { ignoreUnknownKeys = true }
-        const val COVER_MIRROR_FAILED = "cover_mirror_failed"
-        const val CREATE_REJECTED = "create_rejected"
-    }
 }
-
-@Serializable
-private data class LocalMigrationPlaylist(
-    val id: String,
-    val name: String,
-    val coverId: String? = null,
-    val isPublic: Boolean = true
-)
 
 /**
  * Resultado explícito das operações do [PlaylistMigrationCoordinator].

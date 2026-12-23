@@ -25,7 +25,10 @@ import java.security.MessageDigest
  * o SHA-256 e compara com o sidecar (normalizado: trim + minúsculas);
  * sucesso somente com identidade. O hash é sempre do conteúdo gravado —
  * nunca de uma representação JSON reconstruída (o backup copia a string
- * bruta do armazenamento local, sem parsing nem reescrita).
+ * bruta do armazenamento local, sem reconstruí-la nem reescrevê-la). Depois
+ * do hash, o conteúdo ainda precisa ser um snapshot semanticamente válido
+ * de playlists locais; nunca é aceito como
+ * [VerifiedPlaylistMigrationBackup] apenas por ter checksum correto.
  *
  * Falhas viram resultados explícitos ([MigrationBackupResult] e
  * [MigrationBackupReadResult]); nenhum cenário apaga, substitui ou
@@ -101,6 +104,12 @@ class FilePlaylistMigrationBackup internal constructor(
         val json = source.readLocalPlaylistsJson()
             ?: return MigrationBackupResult.Failed(MigrationBackupFailure.CONTENT_READ_FAILED)
 
+        // Snapshot local inválido nunca vira backup aceito: falha explícita
+        // antes de criar qualquer artefato, sem tocar nos dados locais.
+        if (LocalPlaylistSnapshotCodec.decode(json) == null) {
+            return MigrationBackupResult.Failed(MigrationBackupFailure.CONTENT_INVALID)
+        }
+
         val bytes = json.toByteArray(Charsets.UTF_8)
         val hash = sha256Hex(bytes)
 
@@ -161,8 +170,15 @@ class FilePlaylistMigrationBackup internal constructor(
             )
         }
 
+        val content = String(bytes, Charsets.UTF_8)
+        if (LocalPlaylistSnapshotCodec.decode(content) == null) {
+            return MigrationBackupReadResult.Inconsistent(
+                MigrationBackupFailure.CONTENT_INVALID
+            )
+        }
+
         return MigrationBackupReadResult.Verified(
-            VerifiedPlaylistMigrationBackup(String(bytes, Charsets.UTF_8))
+            VerifiedPlaylistMigrationBackup(content)
         )
     }
 

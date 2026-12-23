@@ -13,6 +13,7 @@ import com.paulolevill.listen.mobile.data.remote.dto.MigrationPlaylistSummaryRes
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -958,27 +959,17 @@ class PlaylistMigrationCoordinatorTest {
     }
 
     @Test
-    fun remoteCreateInvalidInput_marksFailedWithoutPost() = runTest {
+    fun localSnapshotWithBlankName_blocksBeforePostAsSnapshotInvalid() = runTest {
         useSnapshot(
             """[{"id":"l1","name":"   ","createdAt":1,"coverId":null,"isPublic":true}]"""
         )
 
         val result = coordinator.migrateIfNeeded()
 
-        assertEquals(
-            PlaylistMigrationResult.RemoteCreateRejected(
-                localId = "l1",
-                result = MigrationRemotePlaylistResult.InvalidInput(
-                    "Informe um nome para a playlist."
-                )
-            ),
-            result
-        )
+        assertEquals(PlaylistMigrationResult.SnapshotInvalid, result)
+        assertEquals(0, getPlaylistsCalls)
         assertEquals(0, createPlaylistCalls)
-        val failedItem = store.stored!!.items.single()
-        assertEquals(MigrationItemStatus.FAILED, failedItem.status)
-        assertNull(failedItem.remoteId)
-        assertEquals("create_rejected", failedItem.lastError)
+        assertEquals(0, store.saveCalls)
     }
 
     @Test
@@ -1414,6 +1405,201 @@ class PlaylistMigrationCoordinatorTest {
             assertEquals(saves, store.saveCalls)
             assertEquals(0, createPlaylistCalls)
         }
+
+    // -------------------------------------------------------------------------
+    // Validação semântica do journal, snapshot local e backup
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun semanticallyInvalidJournal_isCorruptedWithoutBackupOrRemote() = runTest {
+        val invalidRuns = listOf(
+            // COMPLETED com item PENDING.
+            inProgressRun(item("l1", "Playlist A", PENDING)).copy(
+                status = MigrationRunStatus.COMPLETED
+            ),
+            // IDs locais duplicados.
+            inProgressRun(
+                item("dup", "Playlist A", PENDING),
+                item("dup", "Playlist B", PENDING)
+            ),
+            // DONE sem remoteId.
+            inProgressRun(item("l1", "Playlist A", DONE)),
+            // Usuário inválido.
+            inProgressRun(item("l1", "Playlist A", PENDING)).copy(
+                targetUserId = "   "
+            )
+        )
+
+        invalidRuns.forEach { invalid ->
+            store.saveRun(invalid)
+            val saves = store.saveCalls
+            val ensures = backup.ensureBackupCalls
+            val reads = backup.readVerifiedBackupCalls
+
+            assertEquals(
+                PlaylistMigrationResult.JournalCorrupted,
+                coordinator.migrateIfNeeded()
+            )
+            assertEquals(saves, store.saveCalls)
+            assertEquals(ensures, backup.ensureBackupCalls)
+            assertEquals(reads, backup.readVerifiedBackupCalls)
+            assertEquals(0, getPlaylistsCalls)
+            assertEquals(0, createPlaylistCalls)
+            assertEquals(invalid, store.stored)
+        }
+    }
+
+    @Test
+    fun invalidStoredJournal_isRejectedByReconcileAndSkipWithoutRemote() = runTest {
+        val invalid = inProgressRun(
+            item("dup", "Playlist A", AMBIGUOUS),
+            item("dup", "Playlist B", PENDING)
+        )
+        store.saveRun(invalid)
+        val saves = store.saveCalls
+
+        assertEquals(
+            PlaylistMigrationResult.JournalCorrupted,
+            coordinator.reconcileAmbiguous("dup")
+        )
+        assertEquals(
+            PlaylistMigrationResult.JournalCorrupted,
+            coordinator.skipAmbiguous("dup")
+        )
+        assertEquals(saves, store.saveCalls)
+        assertEquals(0, getPlaylistsCalls)
+        assertEquals(0, createPlaylistCalls)
+        assertEquals(invalid, store.stored)
+    }
+
+    @Test
+    fun invalidLocalSnapshots_areRejectedWithoutRemoteOrPost() = runTest {
+        val invalidSnapshots = listOf(
+            "{not json",
+            "{}",
+            """[{"id":"","name":"Playlist A","createdAt":1,"coverId":null,"isPublic":true}]""",
+            """[{"id":"   ","name":"Playlist A","createdAt":1,"coverId":null,"isPublic":true}]""",
+            """[{"id":"dup","name":"A","createdAt":1,"coverId":null,"isPublic":true},""" +
+                """{"id":"dup","name":"B","createdAt":2,"coverId":null,"isPublic":true}]""",
+            """[{"id":"l1","name":"","createdAt":1,"coverId":null,"isPublic":true}]""",
+            """[{"id":"l1","name":"   ","createdAt":1,"coverId":null,"isPublic":true}]""",
+            """[{"id":"l1","name":"Sem createdAt","coverId":null,"isPublic":true}]"""
+        )
+
+        invalidSnapshots.forEach { invalidJson ->
+            useSnapshot(invalidJson)
+            val reads = backup.readVerifiedBackupCalls
+
+            assertEquals(PlaylistMigrationResult.SnapshotInvalid, coordinator.migrateIfNeeded())
+            assertEquals(reads + 1, backup.readVerifiedBackupCalls)
+            assertEquals(0, getPlaylistsCalls)
+            assertEquals(0, createPlaylistCalls)
+            assertEquals(0, store.saveCalls)
+        }
+    }
+
+    @Test
+    fun checksumValidSemanticallyInvalidBackup_blocksWithoutRemoteAndPreservesArtifacts() =
+        runTest {
+            val invalidJson =
+                """[{"id":"dup","name":"A","createdAt":1,"coverId":null,"isPublic":true},""" +
+                    """{"id":"dup","name":"B","createdAt":2,"coverId":null,"isPublic":true}]"""
+            val bytes = invalidJson.toByteArray(Charsets.UTF_8)
+            val source = RecordingBackupSource(invalidJson)
+            val files = InMemoryBackupFileStore()
+            files.backupBytes = bytes
+            files.sidecarText = sha256Hex(bytes)
+            val localCoordinator = buildCoordinator(
+                backup = FilePlaylistMigrationBackup(source, files)
+            )
+
+            val result = localCoordinator.migrateIfNeeded()
+
+            assertEquals(
+                PlaylistMigrationResult.BackupBlocked(
+                    MigrationBackupResult.Inconsistent(
+                        MigrationBackupFailure.CONTENT_INVALID
+                    )
+                ),
+                result
+            )
+            assertEquals(0, getPlaylistsCalls)
+            assertEquals(0, createPlaylistCalls)
+            assertEquals(0, store.saveCalls)
+            assertEquals(0, source.readCalls)
+            assertEquals(0, files.writeBackupCalls)
+            assertEquals(0, files.writeSidecarCalls)
+            assertArrayEquals(bytes, files.backupBytes)
+            assertEquals(sha256Hex(bytes), files.sidecarText)
+        }
+
+    @Test
+    fun invalidLocalSnapshotForNewBackup_blocksWithoutArtifactsOrRemote() = runTest {
+        val invalidJson =
+            """[{"id":"l1","name":"   ","createdAt":1,"coverId":null,"isPublic":true}]"""
+        val source = RecordingBackupSource(invalidJson)
+        val files = InMemoryBackupFileStore()
+        val localCoordinator = buildCoordinator(
+            backup = FilePlaylistMigrationBackup(source, files)
+        )
+
+        val result = localCoordinator.migrateIfNeeded()
+
+        assertEquals(
+            PlaylistMigrationResult.BackupBlocked(
+                MigrationBackupResult.Failed(MigrationBackupFailure.CONTENT_INVALID)
+            ),
+            result
+        )
+        assertEquals(0, getPlaylistsCalls)
+        assertEquals(0, createPlaylistCalls)
+        assertEquals(0, store.saveCalls)
+        assertEquals(0, files.writeBackupCalls)
+        assertEquals(0, files.writeSidecarCalls)
+        assertNull(files.backupBytes)
+        assertNull(files.sidecarText)
+        assertEquals(invalidJson, source.json)
+        assertEquals(1, source.readCalls)
+    }
+
+    @Test
+    fun cancellationFromBackup_isPropagatedWithoutRemoteOrSave() = runTest {
+        val cancellation = CancellationException("cancelado")
+        val cancellingBackup = object : PlaylistMigrationBackup {
+            override fun ensureBackup(): MigrationBackupResult = throw cancellation
+
+            override fun readVerifiedBackup(): MigrationBackupReadResult =
+                throw AssertionError("readVerifiedBackup não deveria ser chamado")
+        }
+        val localCoordinator = buildCoordinator(backup = cancellingBackup)
+
+        try {
+            localCoordinator.migrateIfNeeded()
+            throw AssertionError("CancellationException deveria ter sido propagada")
+        } catch (caught: CancellationException) {
+            assertTrue(caught === cancellation)
+        }
+
+        assertEquals(0, getPlaylistsCalls)
+        assertEquals(0, createPlaylistCalls)
+        assertEquals(0, store.saveCalls)
+    }
+
+    @Test
+    fun reconciliation_preservesTrimComparison() = runTest {
+        store.saveRun(sentRun(item("l1", "  Playlist A  ", SENT)))
+        playlistsResponder = {
+            Response.success(listOf(summary("candidate", "Playlist A")))
+        }
+
+        val result = coordinator.migrateIfNeeded()
+
+        assertTrue(result is PlaylistMigrationResult.Completed)
+        assertEquals(0, createPlaylistCalls)
+        val item = store.stored!!.items.single()
+        assertEquals(MigrationItemStatus.DONE, item.status)
+        assertEquals("candidate", item.remoteId)
+    }
 
     // -------------------------------------------------------------------------
     // Helpers

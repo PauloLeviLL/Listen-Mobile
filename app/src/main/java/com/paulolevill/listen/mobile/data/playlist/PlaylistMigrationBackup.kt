@@ -18,10 +18,10 @@ package com.paulolevill.listen.mobile.data.playlist
  * - Explícito: falhas de captura/criação/leitura e inconsistências do par
  *   (arquivo/sidecar) voltam como resultados próprios — nunca sucesso
  *   implícito só porque "o arquivo existe".
- * - Pessimista: estado parcial (um dos dois arquivos), hash divergente ou
- *   sidecar inválido bloqueiam a operação e preservam os artefatos para
- *   investigação; nada é corrigido, substituído ou apagado
- *   automaticamente.
+ * - Pessimista: estado parcial (um dos dois arquivos), hash divergente,
+ *   sidecar inválido ou conteúdo semanticamente inválido bloqueiam a
+ *   operação e preservam os artefatos para investigação; nada é corrigido,
+ *   substituído ou apagado automaticamente.
  *
  * Identificação determinística: um único artefato por dispositivo (nomes
  * fixos), compatível com a migração "por dispositivo, primeira conta" — a
@@ -43,10 +43,12 @@ interface PlaylistMigrationBackup {
      *   do que foi gravado → [MigrationBackupResult.Created].
      * - Par existente e íntegro: verificado e reconhecido sem nenhuma
      *   escrita → [MigrationBackupResult.Reused].
-     * - Par existente inconsistente (só um dos arquivos, hash divergente
-     *   ou sidecar inválido) → [MigrationBackupResult.Inconsistent]; os
-     *   artefatos são preservados para investigação.
-     * - Falha de captura, diretório, escrita ou leitura →
+     * - Par existente inconsistente (só um dos arquivos, hash divergente,
+     *   sidecar inválido ou conteúdo semântico inválido) →
+     *   [MigrationBackupResult.Inconsistent]; os artefatos são preservados
+     *   para investigação.
+     * - Conteúdo local semanticamente inválido ou falha de captura,
+     *   diretório, escrita ou leitura →
      *   [MigrationBackupResult.Failed].
      *
      * Apenas [MigrationBackupResult.Created] e
@@ -59,11 +61,13 @@ interface PlaylistMigrationBackup {
      * Recupera o conteúdo exato do snapshot somente após verificar a
      * integridade SHA-256 do par existente.
      *
-     * - Par existente e íntegro: lê os bytes do arquivo, recalcula o
+     * - Par existente e íntegro (SHA-256 confirmado e conteúdo
+     *   semanticamente válido): lê os bytes do arquivo, recalcula o
      *   SHA-256, compara com o sidecar e entrega o JSON original exatamente
      *   como gravado → [MigrationBackupReadResult.Verified].
-     * - Par existente inconsistente (só um dos arquivos, hash divergente
-     *   ou sidecar inválido) → [MigrationBackupReadResult.Inconsistent].
+     * - Par existente inconsistente (só um dos arquivos, hash divergente,
+     *   sidecar inválido ou conteúdo semanticamente inválido) →
+     *   [MigrationBackupReadResult.Inconsistent].
      * - Falha de leitura do arquivo ou do sidecar →
      *   [MigrationBackupReadResult.Failed].
      * - Ausência de ambos os artefatos → [MigrationBackupReadResult.Failed]
@@ -103,9 +107,9 @@ sealed interface MigrationBackupResult {
 
     /**
      * Os artefatos existem, mas não formam um par válido (estado parcial,
-     * hash divergente ou sidecar inválido). A operação está bloqueada e os
-     * artefatos permanecem no disco para investigação — nenhuma correção
-     * automática é tentada.
+     * hash divergente, sidecar inválido ou conteúdo semanticamente
+     * inválido). A operação está bloqueada e os artefatos permanecem no
+     * disco para investigação — nenhuma correção automática é tentada.
      */
     data class Inconsistent(val failure: MigrationBackupFailure) : MigrationBackupResult
 }
@@ -149,8 +153,9 @@ sealed interface MigrationBackupReadResult {
 
     /**
      * O par existe, mas não é uma base íntegra (estado parcial, hash
-     * divergente ou sidecar inválido). Nenhum conteúdo é entregue e os
-     * artefatos permanecem intactos para investigação.
+     * divergente, sidecar inválido ou conteúdo semanticamente inválido).
+     * Nenhum conteúdo é entregue e os artefatos permanecem intactos para
+     * investigação.
      */
     data class Inconsistent(val failure: MigrationBackupFailure) : MigrationBackupReadResult
 }
@@ -191,5 +196,12 @@ enum class MigrationBackupFailure {
     HASH_MISMATCH,
 
     /** O sidecar não contém um hash SHA-256 válido (64 hex). */
-    SIDECAR_INVALID
+    SIDECAR_INVALID,
+
+    /**
+     * O conteúdo do backup não corresponde a uma coleção semanticamente
+     * válida de playlists locais (JSON/estrutura inválidos, IDs vazios ou
+     * duplicados, ou nomes vazios/somente espaços).
+     */
+    CONTENT_INVALID
 }

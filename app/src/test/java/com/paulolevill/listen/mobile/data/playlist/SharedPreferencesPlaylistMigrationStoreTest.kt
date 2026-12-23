@@ -200,6 +200,32 @@ class SharedPreferencesPlaylistMigrationStoreTest {
         assertEquals(MigrationLoadResult.Corrupted, store.loadRun())
     }
 
+    @Test
+    fun loadRun_semanticallyInvalidPayload_returnsCorruptedAndPreservesBytes() {
+        // JSON estruturalmente válido, mas com run semanticamente inválido
+        // (COMPLETED com item PENDING). A leitura deve rejeitá-lo como
+        // corrupção sem sobrescrever nem apagar os bytes persistidos.
+        val invalidRun = sampleRun().copy(
+            status = MigrationRunStatus.COMPLETED,
+            items = listOf(
+                sampleRun().items.single().copy(status = MigrationItemStatus.PENDING)
+            )
+        )
+        val raw = PlaylistMigrationCodec.encode(invalidRun)
+        val storage = FakeMigrationRunStorage()
+        storage.content = raw
+        val store = SharedPreferencesPlaylistMigrationStore(storage)
+
+        assertEquals(MigrationLoadResult.Corrupted, store.loadRun())
+        assertEquals(raw, storage.content)
+        assertEquals(0, storage.writeCalls)
+
+        // Corrupção semântica nunca vira ausência nem é "reparada".
+        assertEquals(MigrationLoadResult.Corrupted, store.loadRun())
+        assertEquals(raw, storage.content)
+        assertEquals(0, storage.writeCalls)
+    }
+
     private fun sampleRun() = MigrationRun(
         targetUserId = "user-1",
         status = MigrationRunStatus.IN_PROGRESS,

@@ -69,6 +69,7 @@ class PlaylistMigrationStoreCodecTest {
             status = MigrationRunStatus.IN_PROGRESS,
             startedAtUtc = 0L,
             updatedAtUtc = 0L,
+            preMigrationSnapshot = emptyList(),
             items = items
         )
 
@@ -87,7 +88,8 @@ class PlaylistMigrationStoreCodecTest {
                 targetUserId = "u",
                 status = status,
                 startedAtUtc = 0L,
-                updatedAtUtc = 0L
+                updatedAtUtc = 0L,
+                preMigrationSnapshot = emptyList()
             )
 
             val decoded = PlaylistMigrationCodec.decode(PlaylistMigrationCodec.encode(run))
@@ -178,7 +180,7 @@ class PlaylistMigrationStoreCodecTest {
     @Test
     fun missingOptionalFields_useDefaults() {
         val raw = """
-            {"targetUserId":"u","status":"COMPLETED","startedAtUtc":1,"updatedAtUtc":2}
+            {"targetUserId":"u","status":"IN_PROGRESS","startedAtUtc":1,"updatedAtUtc":2}
         """.trimIndent()
 
         val decoded = PlaylistMigrationCodec.decode(raw)
@@ -186,7 +188,7 @@ class PlaylistMigrationStoreCodecTest {
         assertNotNull(decoded)
         assertNull(decoded?.preMigrationSnapshot)
         assertTrue(decoded?.items.isNullOrEmpty())
-        assertEquals(MigrationRunStatus.COMPLETED, decoded?.status)
+        assertEquals(MigrationRunStatus.IN_PROGRESS, decoded?.status)
     }
 
     @Test
@@ -209,6 +211,7 @@ class PlaylistMigrationStoreCodecTest {
         status = MigrationRunStatus.IN_PROGRESS,
         startedAtUtc = 1000L,
         updatedAtUtc = 2000L,
+        preMigrationSnapshot = emptyList(),
         items = items.toList()
     )
 
