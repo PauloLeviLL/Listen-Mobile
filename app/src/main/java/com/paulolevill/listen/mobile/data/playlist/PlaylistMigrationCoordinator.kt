@@ -1,7 +1,13 @@
 package com.paulolevill.listen.mobile.data.playlist
 
 import com.paulolevill.listen.mobile.data.auth.AuthUiState
-import com.paulolevill.listen.mobile.data.remote.ApiResult
+import com.paulolevill.listen.mobile.data.auth.MigrationAuthContext
+import com.paulolevill.listen.mobile.data.auth.MigrationAuthException
+import com.paulolevill.listen.mobile.data.auth.MigrationAuthFailure
+import com.paulolevill.listen.mobile.data.auth.MigrationExecutionSession
+import com.paulolevill.listen.mobile.data.auth.MigrationOperationType
+import com.paulolevill.listen.mobile.data.auth.MigrationSessionProvider
+import com.paulolevill.listen.mobile.data.remote.dto.MigrationPlaylistSummaryResponse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -26,16 +32,32 @@ import kotlinx.serialization.json.Json
  *   store.
  * - Todo `SENT` é reconciliado contra a lista remota antes de qualquer
  *   novo POST; zero ou múltiplos candidatos viram `AMBIGUOUS`.
+ * - Operações remotas usam exclusivamente [MigrationRemotePlaylistRepository]
+ *   e resultados tipados. O coordinator captura uma única
+ *   [MigrationExecutionSession] no início de cada execução e emite um
+ *   contexto de operação novo por chamada HTTP; nunca lê a credencial
+ *   global diretamente nem usa o cliente remoto convencional.
  * - Falha ao copiar capa não repete o POST: o item permanece `DONE` com
  *   `remoteId` e o run continua `IN_PROGRESS` para retry da capa.
  * - Operações síncronas de store/backup/capa rodam em [ioDispatcher],
  *   nunca na main thread. [CancellationException] nunca é convertida em
  *   resultado de erro.
+ *
+ * Política de [MigrationItemStatus.FAILED]:
+ * - apenas [MigrationRemotePlaylistResult.InvalidInput] e
+ *   [MigrationRemotePlaylistResult.ValidationError] (HTTP 400) marcam o
+ *   item como terminal, pois comprovam que a criação não ocorreu e o mesmo
+ *   payload foi definitivamente rejeitado;
+ * - todos os demais resultados não confirmados — incluindo ambiguidade,
+ *   timeout, falha de conexão, 5xx/408, resposta inválida, 401/403/429,
+ *   erros HTTP não classificados e rejeição de autenticação — preservam
+ *   `SENT` para reconciliação, sem retry cego.
  */
 class PlaylistMigrationCoordinator(
     private val store: PlaylistMigrationStore,
     private val backup: PlaylistMigrationBackup,
-    private val remoteSource: RemotePlaylistSource,
+    private val remoteRepository: MigrationRemotePlaylistRepository,
+    private val sessionProvider: MigrationSessionProvider,
     private val coverStore: PlaylistCoverStore,
     private val authState: StateFlow<AuthUiState>,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -57,6 +79,13 @@ class PlaylistMigrationCoordinator(
         if (!mutex.tryLock()) return PlaylistMigrationResult.AlreadyRunning
 
         try {
+            val executionSession = when (
+                val captured = captureExecutionSession(userId)
+            ) {
+                is SessionCapture.Ready -> captured.session
+                is SessionCapture.Failed -> return captured.result
+            }
+
             val existingRun = when (val loaded = loadRun()) {
                 MigrationLoadResult.Unavailable -> return PlaylistMigrationResult.StoreUnavailable
                 MigrationLoadResult.Corrupted -> return PlaylistMigrationResult.JournalCorrupted
@@ -104,11 +133,16 @@ class PlaylistMigrationCoordinator(
                 // Captura e persistência do snapshot inicial acontecem antes
                 // de qualquer `SENT`/POST. Em um run existente, isso só é
                 // seguro quando nenhum item saiu de `PENDING`.
-                val initialResult = fetchRemotePlaylists()
+                val initialCall = fetchRemotePlaylists(executionSession)
                 if (!isCurrentAccount(userId)) return PlaylistMigrationResult.AccountChanged
-                val initialRemote = when (initialResult) {
-                    is ApiResult.Success -> initialResult.data
-                    else -> return PlaylistMigrationResult.InitialRemoteListFailed(initialResult)
+                val initialRemote = when (initialCall) {
+                    RemoteListResult.SessionUnavailable ->
+                        return PlaylistMigrationResult.AccountChanged
+                    is RemoteListResult.Failed ->
+                        return PlaylistMigrationResult.InitialRemoteListFailed(
+                            initialCall.result
+                        )
+                    is RemoteListResult.Available -> initialCall.playlists
                 }
                 val snapshot = initialRemote.map {
                     RemotePlaylistSnapshot(
@@ -147,7 +181,7 @@ class PlaylistMigrationCoordinator(
                 existingRun
             }
 
-            return processRun(userId, run)
+            return processRun(userId, run, executionSession)
         } finally {
             mutex.unlock()
         }
@@ -165,6 +199,13 @@ class PlaylistMigrationCoordinator(
         if (!mutex.tryLock()) return PlaylistMigrationResult.AlreadyRunning
 
         try {
+            val executionSession = when (
+                val captured = captureExecutionSession(userId)
+            ) {
+                is SessionCapture.Ready -> captured.session
+                is SessionCapture.Failed -> return captured.result
+            }
+
             val loaded = loadRun()
             if (loaded is MigrationLoadResult.Unavailable) {
                 return PlaylistMigrationResult.StoreUnavailable
@@ -189,11 +230,16 @@ class PlaylistMigrationCoordinator(
                 ?: return PlaylistMigrationResult.InvalidState
 
             if (!isCurrentAccount(userId)) return PlaylistMigrationResult.AccountChanged
-            val remoteResult = fetchRemotePlaylists()
+            val remoteCall = fetchRemotePlaylists(executionSession)
             if (!isCurrentAccount(userId)) return PlaylistMigrationResult.AccountChanged
-            val remote = when (remoteResult) {
-                is ApiResult.Success -> remoteResult.data
-                else -> return PlaylistMigrationResult.RemoteListFailed(remoteResult)
+            val remote = when (remoteCall) {
+                RemoteListResult.SessionUnavailable ->
+                    return PlaylistMigrationResult.AccountChanged
+                is RemoteListResult.Failed ->
+                    return PlaylistMigrationResult.RemoteListFailed(
+                        remoteCall.result
+                    )
+                is RemoteListResult.Available -> remoteCall.playlists
             }
 
             val reconciled = reconcileItem(item, run, remote)
@@ -270,7 +316,8 @@ class PlaylistMigrationCoordinator(
 
     private suspend fun processRun(
         userId: String,
-        initialRun: MigrationRun
+        initialRun: MigrationRun,
+        executionSession: MigrationExecutionSession
     ): PlaylistMigrationResult {
         var run = initialRun
         val coverAttempted = mutableSetOf<String>()
@@ -281,11 +328,16 @@ class PlaylistMigrationCoordinator(
         // Todo SENT é reconciliado antes de qualquer novo POST.
         val sentItems = run.items.filter { it.status == MigrationItemStatus.SENT }
         if (sentItems.isNotEmpty()) {
-            val remoteResult = fetchRemotePlaylists()
+            val remoteCall = fetchRemotePlaylists(executionSession)
             if (!isCurrentAccount(userId)) return PlaylistMigrationResult.AccountChanged
-            val remote = when (remoteResult) {
-                is ApiResult.Success -> remoteResult.data
-                else -> return PlaylistMigrationResult.RemoteListFailed(remoteResult)
+            val remote = when (remoteCall) {
+                RemoteListResult.SessionUnavailable ->
+                    return PlaylistMigrationResult.AccountChanged
+                is RemoteListResult.Failed ->
+                    return PlaylistMigrationResult.RemoteListFailed(
+                        remoteCall.result
+                    )
+                is RemoteListResult.Available -> remoteCall.playlists
             }
 
             for (item in sentItems) {
@@ -339,20 +391,43 @@ class PlaylistMigrationCoordinator(
                     return PlaylistMigrationResult.AccountChanged
                 }
 
-                val result = createRemotePlaylist(sent.name)
+                val createCall = createRemotePlaylist(
+                    executionSession = executionSession,
+                    localId = sent.localId,
+                    name = sent.name
+                )
                 if (!isCurrentAccount(userId)) {
                     return PlaylistMigrationResult.AccountChanged
                 }
 
+                val result = when (createCall) {
+                    RemoteCall.SessionUnavailable ->
+                        return PlaylistMigrationResult.AccountChanged
+                    is RemoteCall.Completed -> createCall.result
+                }
+
                 when (result) {
-                    is ApiResult.Success -> {
+                    is MigrationRemotePlaylistResult.Success -> {
                         val remoteId = result.data.id
-                        if (remoteId.isBlank()) {
+                        val initialIds = run.preMigrationSnapshot
+                            .orEmpty()
+                            .mapTo(mutableSetOf()) { it.id }
+                        val usedRemoteIds = run.items
+                            .filter { it.localId != sent.localId }
+                            .mapNotNullTo(mutableSetOf()) { it.remoteId }
+
+                        if (remoteId.isBlank() ||
+                            remoteId in initialIds ||
+                            remoteId in usedRemoteIds
+                        ) {
+                            // A criação pode ter ocorrido, mas a resposta não
+                            // permite associação segura: preserva SENT.
                             return PlaylistMigrationResult.RemoteCreateFailed(
                                 sent.localId,
                                 result
                             )
                         }
+
                         val done = sent.copy(
                             status = MigrationItemStatus.DONE,
                             remoteId = remoteId,
@@ -378,10 +453,54 @@ class PlaylistMigrationCoordinator(
                         }
                     }
 
-                    else -> return PlaylistMigrationResult.RemoteCreateFailed(
-                        sent.localId,
-                        result
-                    )
+                    is MigrationRemotePlaylistResult.AuthRejected -> {
+                        if (result.isSessionInvalid()) {
+                            return PlaylistMigrationResult.AccountChanged
+                        }
+                        return PlaylistMigrationResult.RemoteCreateFailed(
+                            sent.localId,
+                            result
+                        )
+                    }
+
+                    is MigrationRemotePlaylistResult.InvalidInput,
+                    is MigrationRemotePlaylistResult.ValidationError -> {
+                        // Únicos resultados que comprovam rejeição definitiva
+                        // sem criação e sem sentido de retentativa.
+                        val failed = sent.copy(
+                            status = MigrationItemStatus.FAILED,
+                            remoteId = null,
+                            lastError = CREATE_REJECTED
+                        )
+                        run = run
+                            .replaceItem(failed)
+                            .copy(updatedAtUtc = nowMillis())
+                        if (!saveRun(run)) return PlaylistMigrationResult.PersistenceFailed
+                        if (!isCurrentAccount(userId)) {
+                            return PlaylistMigrationResult.AccountChanged
+                        }
+                        return PlaylistMigrationResult.RemoteCreateRejected(
+                            sent.localId,
+                            result
+                        )
+                    }
+
+                    is MigrationRemotePlaylistResult.Unauthorized,
+                    is MigrationRemotePlaylistResult.Forbidden,
+                    is MigrationRemotePlaylistResult.RateLimited,
+                    is MigrationRemotePlaylistResult.Timeout,
+                    is MigrationRemotePlaylistResult.ServerError,
+                    is MigrationRemotePlaylistResult.ConnectionFailure,
+                    is MigrationRemotePlaylistResult.InvalidResponse,
+                    is MigrationRemotePlaylistResult.HttpError,
+                    is MigrationRemotePlaylistResult.Ambiguous -> {
+                        // Preserva a intenção SENT persistida: nunca há retry
+                        // automático do POST; a recuperação reconcilia.
+                        return PlaylistMigrationResult.RemoteCreateFailed(
+                            sent.localId,
+                            result
+                        )
+                    }
                 }
             }
         }
@@ -448,7 +567,7 @@ class PlaylistMigrationCoordinator(
     private fun reconcileItem(
         item: MigrationItem,
         run: MigrationRun,
-        remotePlaylists: List<Playlist>
+        remotePlaylists: List<MigrationPlaylistSummaryResponse>
     ): MigrationItem {
         val initialIds = run.preMigrationSnapshot
             .orEmpty()
@@ -545,11 +664,73 @@ class PlaylistMigrationCoordinator(
             store.saveRun(run) == MigrationSaveResult.Saved
         }
 
-    private suspend fun fetchRemotePlaylists(): ApiResult<List<Playlist>> =
-        withContext(ioDispatcher) { remoteSource.getPlaylists() }
+    private fun captureExecutionSession(userId: String): SessionCapture = try {
+        SessionCapture.Ready(sessionProvider.createExecutionSession(userId))
+    } catch (_: MigrationAuthException) {
+        SessionCapture.Failed(PlaylistMigrationResult.AccountChanged)
+    }
 
-    private suspend fun createRemotePlaylist(name: String): ApiResult<Playlist> =
-        withContext(ioDispatcher) { remoteSource.createPlaylist(name) }
+    private suspend fun fetchRemotePlaylists(
+        executionSession: MigrationExecutionSession
+    ): RemoteListResult {
+        val context = try {
+            executionSession.createContext(MigrationOperationType.FETCH_PLAYLISTS)
+        } catch (_: MigrationAuthException) {
+            return RemoteListResult.SessionUnavailable
+        }
+        val result = withContext(ioDispatcher) {
+            remoteRepository.getPlaylists(context)
+        }
+        return when (result) {
+            is MigrationRemotePlaylistResult.Success ->
+                RemoteListResult.Available(result.data)
+            is MigrationRemotePlaylistResult.AuthRejected -> {
+                if (result.isSessionInvalid()) {
+                    RemoteListResult.SessionUnavailable
+                } else {
+                    RemoteListResult.Failed(result)
+                }
+            }
+            is MigrationRemotePlaylistResult.InvalidInput,
+            is MigrationRemotePlaylistResult.ValidationError,
+            is MigrationRemotePlaylistResult.Unauthorized,
+            is MigrationRemotePlaylistResult.Forbidden,
+            is MigrationRemotePlaylistResult.RateLimited,
+            is MigrationRemotePlaylistResult.Timeout,
+            is MigrationRemotePlaylistResult.ServerError,
+            is MigrationRemotePlaylistResult.ConnectionFailure,
+            is MigrationRemotePlaylistResult.InvalidResponse,
+            is MigrationRemotePlaylistResult.HttpError,
+            is MigrationRemotePlaylistResult.Ambiguous ->
+                RemoteListResult.Failed(result)
+        }
+    }
+
+    private suspend fun createRemotePlaylist(
+        executionSession: MigrationExecutionSession,
+        localId: String,
+        name: String
+    ): RemoteCall<MigrationPlaylistSummaryResponse> {
+        val context = try {
+            executionSession.createContext(
+                operationType = MigrationOperationType.CREATE_PLAYLIST,
+                localPlaylistId = localId
+            )
+        } catch (_: MigrationAuthException) {
+            return RemoteCall.SessionUnavailable
+        }
+        return RemoteCall.Completed(
+            withContext(ioDispatcher) {
+                remoteRepository.createPlaylist(context, name)
+            }
+        )
+    }
+
+    private fun MigrationRemotePlaylistResult.AuthRejected.isSessionInvalid(): Boolean =
+        failure == MigrationAuthFailure.NO_SESSION ||
+            failure == MigrationAuthFailure.TARGET_USER_MISMATCH ||
+            failure == MigrationAuthFailure.CONTEXT_EXPIRED ||
+            failure == MigrationAuthFailure.SESSION_CHANGED
 
     private fun currentUserId(): String? =
         (authState.value as? AuthUiState.LoggedIn)
@@ -559,6 +740,36 @@ class PlaylistMigrationCoordinator(
 
     private fun isCurrentAccount(userId: String): Boolean =
         currentUserId() == userId
+
+    private sealed interface SessionCapture {
+        data class Ready(
+            val session: MigrationExecutionSession
+        ) : SessionCapture
+
+        data class Failed(
+            val result: PlaylistMigrationResult
+        ) : SessionCapture
+    }
+
+    private sealed interface RemoteCall<out T> {
+        data object SessionUnavailable : RemoteCall<Nothing>
+
+        data class Completed<T>(
+            val result: MigrationRemotePlaylistResult<T>
+        ) : RemoteCall<T>
+    }
+
+    private sealed interface RemoteListResult {
+        data class Available(
+            val playlists: List<MigrationPlaylistSummaryResponse>
+        ) : RemoteListResult
+
+        data class Failed(
+            val result: MigrationRemotePlaylistResult<*>
+        ) : RemoteListResult
+
+        data object SessionUnavailable : RemoteListResult
+    }
 
     private fun MigrationRun.replaceItem(updated: MigrationItem): MigrationRun =
         copy(items = items.map {
@@ -603,6 +814,7 @@ class PlaylistMigrationCoordinator(
     private companion object {
         val migrationSnapshotJson = Json { ignoreUnknownKeys = true }
         const val COVER_MIRROR_FAILED = "cover_mirror_failed"
+        const val CREATE_REJECTED = "create_rejected"
     }
 }
 
@@ -657,12 +869,12 @@ sealed interface PlaylistMigrationResult {
 
     /** Não foi possível capturar a lista remota inicial. */
     data class InitialRemoteListFailed(
-        val result: ApiResult<*>
+        val result: MigrationRemotePlaylistResult<*>
     ) : PlaylistMigrationResult
 
     /** Não foi possível buscar a lista remota para reconciliação. */
     data class RemoteListFailed(
-        val result: ApiResult<*>
+        val result: MigrationRemotePlaylistResult<*>
     ) : PlaylistMigrationResult
 
     /**
@@ -671,7 +883,16 @@ sealed interface PlaylistMigrationResult {
      */
     data class RemoteCreateFailed(
         val localId: String,
-        val result: ApiResult<*>
+        val result: MigrationRemotePlaylistResult<*>
+    ) : PlaylistMigrationResult
+
+    /**
+     * O servidor rejeitou definitivamente a criação (`InvalidInput` ou
+     * HTTP 400). O item foi persistido como `FAILED`, terminal, sem retry.
+     */
+    data class RemoteCreateRejected(
+        val localId: String,
+        val result: MigrationRemotePlaylistResult<*>
     ) : PlaylistMigrationResult
 
     /** A conta mudou/deslogou durante a operação; execução interrompida. */

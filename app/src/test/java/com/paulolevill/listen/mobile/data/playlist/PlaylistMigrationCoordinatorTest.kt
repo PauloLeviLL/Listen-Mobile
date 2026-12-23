@@ -1,81 +1,304 @@
 package com.paulolevill.listen.mobile.data.playlist
 
+import com.paulolevill.listen.mobile.data.auth.AuthSession
 import com.paulolevill.listen.mobile.data.auth.AuthUiState
-import com.paulolevill.listen.mobile.data.remote.ApiResult
-import com.paulolevill.listen.mobile.data.remote.dto.UserProfileResponse
+import com.paulolevill.listen.mobile.data.auth.FakeListenApi
+import com.paulolevill.listen.mobile.data.auth.FakeTokenStore
+import com.paulolevill.listen.mobile.data.auth.MigrationAuthContext
+import com.paulolevill.listen.mobile.data.auth.MigrationAuthFailure
+import com.paulolevill.listen.mobile.data.auth.MigrationOperationType
+import com.paulolevill.listen.mobile.data.auth.MigrationSessionProvider
+import com.paulolevill.listen.mobile.data.remote.dto.MigrationCreatePlaylistRequest
+import com.paulolevill.listen.mobile.data.remote.dto.MigrationPlaylistSummaryResponse
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.security.MessageDigest
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.security.MessageDigest
-import java.util.concurrent.Executors
+import retrofit2.Response
 
 /**
  * Testes do [PlaylistMigrationCoordinator] na JVM.
  *
- * Cobrem elegibilidade/isolamento de conta, ordem backup → snapshot →
- * journal → POST, persistência de `SENT`, reconciliação sem POST cego,
- * capas e recuperação após falhas/cancelamento.
+ * Usam o repositório/fonte dedicados de migração sobre um
+ * [FakeMigrationListenApi] e sessão real via [AuthSession] e
+ * [MigrationSessionProvider], cobrindo:
+ * - sessão de execução única e contexto novo por operação;
+ * - revalidação no gate antes do despacho;
+ * - persistência de `SENT`, reconciliação sem POST cego e ambiguidade;
+ * - política de `FAILED` apenas para rejeição definitiva;
+ * - validação de `remoteId` pós-criação;
+ * - backup/capas locais, falha de journal e cancelamento.
  */
 class PlaylistMigrationCoordinatorTest {
 
     private lateinit var store: FakePlaylistMigrationStore
     private lateinit var backup: FakePlaylistMigrationBackup
-    private lateinit var remote: FakeRemotePlaylistSource
     private lateinit var coverStore: InMemoryPlaylistCoverStore
-    private lateinit var authState: MutableStateFlow<AuthUiState>
+    private lateinit var authApi: FakeListenApi
+    private lateinit var tokenStore: FakeTokenStore
+    private lateinit var provider: MigrationSessionProvider
+    private lateinit var remoteApi: FakeMigrationListenApi
+    private lateinit var repository: MigrationRemotePlaylistRepository
     private lateinit var coordinator: PlaylistMigrationCoordinator
+
+    private var sessionNowMillis = 100_000L
+    private var nonceCounter = 0
+    private val generatedNonces = mutableListOf<String>()
+
+    private val operationOrder = mutableListOf<String>()
+    private var onOperation: ((String) -> Unit)? = null
+    private val contexts = mutableListOf<MigrationAuthContext>()
+    private var getPlaylistsCalls = 0
+    private var createPlaylistCalls = 0
+    private var lastCreateRequest: MigrationCreatePlaylistRequest? = null
+    private var playlistsGate: CompletableDeferred<Unit>? = null
+    private var createGate: CompletableDeferred<Unit>? = null
+    private var beforeDispatch: (suspend (MigrationAuthContext) -> Unit)? = null
+
+    private var playlistsResponder:
+        suspend (MigrationAuthContext) -> Response<List<MigrationPlaylistSummaryResponse>> =
+        { Response.success(emptyList()) }
+
+    private var createResponder:
+        suspend (
+            MigrationAuthContext,
+            MigrationCreatePlaylistRequest
+        ) -> Response<MigrationPlaylistSummaryResponse> =
+        { _, request -> Response.success(summary("remote-1", request.name)) }
 
     @Before
     fun setUp() {
+        sessionNowMillis = 100_000L
+        nonceCounter = 0
+        generatedNonces.clear()
+        operationOrder.clear()
+        contexts.clear()
+        getPlaylistsCalls = 0
+        createPlaylistCalls = 0
+        lastCreateRequest = null
+        playlistsGate = null
+        createGate = null
+        beforeDispatch = null
+        onOperation = null
+        playlistsResponder = { Response.success(emptyList()) }
+        createResponder = { _, request ->
+            Response.success(summary("remote-1", request.name))
+        }
+
         store = FakePlaylistMigrationStore()
         backup = verifiedBackup(DEFAULT_JSON)
-        remote = FakeRemotePlaylistSource()
-        remote.playlistsResult = ApiResult.Success(emptyList())
-        remote.createResult = ApiResult.Success(
-            remotePlaylist("remote-1", "Playlist A")
-        )
         coverStore = InMemoryPlaylistCoverStore()
-        authState = MutableStateFlow(AuthUiState.LoggedIn(user("u1")))
+        authApi = FakeListenApi()
+        tokenStore = FakeTokenStore()
+        AuthSession.initialize(tokenStore)
+        runBlocking { loginForMigration(authApi, "jwt-u1", "u1") }
+
+        provider = MigrationSessionProvider(
+            nowMillis = { sessionNowMillis },
+            nonceGenerator = {
+                "nonce-${++nonceCounter}".also { generatedNonces += it }
+            }
+        )
+
+        remoteApi = FakeMigrationListenApi()
+        remoteApi.getPlaylistsHandler = { context ->
+            getPlaylistsCalls++
+            contexts += context
+            recordOperation("getPlaylists")
+            beforeDispatch?.invoke(context)
+            provider.gate.authorize(context)
+            playlistsGate?.await()
+            playlistsResponder(context)
+        }
+        remoteApi.createPlaylistHandler = { context, request ->
+            createPlaylistCalls++
+            lastCreateRequest = request
+            contexts += context
+            recordOperation("createPlaylist:${request.name}")
+            beforeDispatch?.invoke(context)
+            provider.gate.authorize(context)
+            createGate?.await()
+            createResponder(context, request)
+        }
+        repository = MigrationRemotePlaylistRepository(
+            MigrationRemotePlaylistSource(remoteApi)
+        )
         coordinator = buildCoordinator()
     }
 
     // -------------------------------------------------------------------------
-    // Elegibilidade e isolamento
+    // Sessão de execução, contextos e autenticação
     // -------------------------------------------------------------------------
 
     @Test
-    fun accountSwitchDuringPost_stopsExecutionAndBlocksSecondAccount() = runTest {
-        val started = CompletableDeferred<Unit>()
-        val gate = CompletableDeferred<Unit>()
-        remote.createGate = gate
-        remote.onOperation = { if (it.startsWith("createPlaylist")) started.complete(Unit) }
+    fun migrateIfNeeded_usesSingleExecutionSessionAndFreshContextPerOperation() =
+        runTest {
+            useSnapshot(twoPlaylistsJson())
+            var created = 0
+            createResponder = { _, request ->
+                created++
+                Response.success(summary("remote-$created", request.name))
+            }
 
-        val job = async(start = CoroutineStart.UNDISPATCHED) {
-            coordinator.migrateIfNeeded()
+            val result = coordinator.migrateIfNeeded()
+
+            assertTrue(result is PlaylistMigrationResult.Completed)
+            assertEquals(3, contexts.size)
+            val executionNonce = contexts.first().executionNonce
+            assertTrue(executionNonce.isNotBlank())
+            assertTrue(contexts.all { it.executionNonce == executionNonce })
+            assertTrue(contexts.all { it.targetUserId == "u1" })
+            assertTrue(
+                contexts.all { it.snapshot === contexts.first().snapshot }
+            )
+            assertEquals(3, contexts.map { it.operationNonce }.distinct().size)
+            assertEquals(
+                listOf(
+                    MigrationOperationType.FETCH_PLAYLISTS,
+                    MigrationOperationType.CREATE_PLAYLIST,
+                    MigrationOperationType.CREATE_PLAYLIST
+                ),
+                contexts.map { it.operationType }
+            )
+            assertEquals(
+                listOf(null, "l1", "l2"),
+                contexts.map { it.localPlaylistId }
+            )
+            // 1 nonce da sessão de execução + 3 nonces de operação.
+            assertEquals(4, generatedNonces.size)
+            assertEquals(executionNonce, generatedNonces.first())
         }
-        started.await()
-        authState.value = AuthUiState.LoggedIn(user("u2"))
-        gate.complete(Unit)
 
-        assertEquals(PlaylistMigrationResult.AccountChanged, job.await())
-        assertEquals(1, remote.createPlaylistCalls)
-        assertEquals(MigrationItemStatus.SENT, store.stored!!.items.single().status)
+    @Test
+    fun logoutBetweenContextCreationAndDispatch_rejectsWithoutPost() = runTest {
+        var responseReturned = false
+        createResponder = { _, request ->
+            responseReturned = true
+            Response.success(summary("remote-1", request.name))
+        }
+        beforeDispatch = { context ->
+            if (context.operationType == MigrationOperationType.CREATE_PLAYLIST) {
+                AuthSession.logoutAwaiting()
+            }
+        }
 
-        // Conta B não pode assumir o journal de A.
-        val secondAccount = coordinator.migrateIfNeeded()
-        assertEquals(PlaylistMigrationResult.AccountMismatch, secondAccount)
-        assertEquals(1, remote.createPlaylistCalls)
+        val result = coordinator.migrateIfNeeded()
+
+        assertEquals(PlaylistMigrationResult.AccountChanged, result)
+        assertFalse(responseReturned)
+        assertEquals(1, createPlaylistCalls)
+        val item = store.stored!!.items.single()
+        assertEquals(MigrationItemStatus.SENT, item.status)
+        assertNull(item.remoteId)
     }
+
+    @Test
+    fun accountSwitchBetweenContextCreationAndDispatch_rejectsWithoutPost() =
+        runTest {
+            var responseReturned = false
+            createResponder = { _, request ->
+                responseReturned = true
+                Response.success(summary("remote-1", request.name))
+            }
+            beforeDispatch = { context ->
+                if (context.operationType ==
+                    MigrationOperationType.CREATE_PLAYLIST
+                ) {
+                    loginForMigration(authApi, "jwt-u2", "u2")
+                }
+            }
+
+            val result = coordinator.migrateIfNeeded()
+
+            assertEquals(PlaylistMigrationResult.AccountChanged, result)
+            assertFalse(responseReturned)
+            assertEquals(1, createPlaylistCalls)
+            val item = store.stored!!.items.single()
+            assertEquals(MigrationItemStatus.SENT, item.status)
+            assertNull(item.remoteId)
+            assertEquals(
+                PlaylistMigrationResult.AccountMismatch,
+                coordinator.migrateIfNeeded()
+            )
+            assertEquals(1, createPlaylistCalls)
+        }
+
+    @Test
+    fun contextExpiryBetweenCreationAndDispatch_rejectsWithoutPost() =
+        runTest {
+            var responseReturned = false
+            createResponder = { _, request ->
+                responseReturned = true
+                Response.success(summary("remote-1", request.name))
+            }
+            beforeDispatch = { context ->
+                if (context.operationType ==
+                    MigrationOperationType.CREATE_PLAYLIST
+                ) {
+                    sessionNowMillis +=
+                        MigrationSessionProvider.DEFAULT_CONTEXT_TTL_MILLIS + 1L
+                }
+            }
+
+            val result = coordinator.migrateIfNeeded()
+
+            assertEquals(PlaylistMigrationResult.AccountChanged, result)
+            assertFalse(responseReturned)
+            assertEquals(1, createPlaylistCalls)
+            val item = store.stored!!.items.single()
+            assertEquals(MigrationItemStatus.SENT, item.status)
+            assertNull(item.remoteId)
+        }
+
+    @Test
+    fun accountSwitchDuringPost_stopsExecutionAndBlocksSecondAccount() =
+        runTest {
+            val started = CompletableDeferred<Unit>()
+            val gate = CompletableDeferred<Unit>()
+            createGate = gate
+            onOperation = {
+                if (it.startsWith("createPlaylist:") &&
+                    !started.isCompleted
+                ) {
+                    started.complete(Unit)
+                }
+            }
+
+            val job = async(start = CoroutineStart.UNDISPATCHED) {
+                coordinator.migrateIfNeeded()
+            }
+            started.await()
+            loginForMigration(authApi, "jwt-u2", "u2")
+            gate.complete(Unit)
+
+            assertEquals(PlaylistMigrationResult.AccountChanged, job.await())
+            assertEquals(1, createPlaylistCalls)
+            assertEquals(
+                MigrationItemStatus.SENT,
+                store.stored!!.items.single().status
+            )
+
+            // Conta B não pode assumir o journal de A.
+            val secondAccount = coordinator.migrateIfNeeded()
+            assertEquals(PlaylistMigrationResult.AccountMismatch, secondAccount)
+            assertEquals(1, createPlaylistCalls)
+        }
 
     // -------------------------------------------------------------------------
     // Elegibilidade e isolamento
@@ -83,41 +306,49 @@ class PlaylistMigrationCoordinatorTest {
 
     @Test
     fun loggedOut_doesNotStartMigration() = runTest {
-        authState.value = AuthUiState.LoggedOut
+        AuthSession.logoutAwaiting()
 
         val result = coordinator.migrateIfNeeded()
 
         assertEquals(PlaylistMigrationResult.LoggedOut, result)
         assertEquals(0, store.loadCalls)
         assertEquals(0, backup.ensureBackupCalls)
-        assertEquals(0, remote.getPlaylistsCalls)
-        assertEquals(0, remote.createPlaylistCalls)
+        assertEquals(0, getPlaylistsCalls)
+        assertEquals(0, createPlaylistCalls)
+        assertTrue(generatedNonces.isEmpty())
     }
 
     @Test
-    fun logoutDuringPost_stopsExecutionAndLeavesSentForReconciliation() = runTest {
-        useSnapshot(twoPlaylistsJson())
-        val started = CompletableDeferred<Unit>()
-        val gate = CompletableDeferred<Unit>()
-        remote.createGate = gate
-        remote.onOperation = { if (it.startsWith("createPlaylist")) started.complete(Unit) }
+    fun logoutDuringPost_stopsExecutionAndLeavesSentForReconciliation() =
+        runTest {
+            useSnapshot(twoPlaylistsJson())
+            val started = CompletableDeferred<Unit>()
+            val gate = CompletableDeferred<Unit>()
+            createGate = gate
+            onOperation = {
+                if (it.startsWith("createPlaylist:") &&
+                    !started.isCompleted
+                ) {
+                    started.complete(Unit)
+                }
+            }
 
-        val job = async(start = CoroutineStart.UNDISPATCHED) {
-            coordinator.migrateIfNeeded()
+            val job = async(start = CoroutineStart.UNDISPATCHED) {
+                coordinator.migrateIfNeeded()
+            }
+            started.await()
+            AuthSession.logoutAwaiting()
+            gate.complete(Unit)
+
+            val result = job.await()
+
+            assertEquals(PlaylistMigrationResult.AccountChanged, result)
+            assertEquals(1, createPlaylistCalls)
+            val items = store.stored!!.items
+            assertEquals(MigrationItemStatus.SENT, items.first().status)
+            assertEquals(MigrationItemStatus.PENDING, items.last().status)
+            assertEquals(MigrationRunStatus.IN_PROGRESS, store.stored!!.status)
         }
-        started.await()
-        authState.value = AuthUiState.LoggedOut
-        gate.complete(Unit)
-
-        val result = job.await()
-
-        assertEquals(PlaylistMigrationResult.AccountChanged, result)
-        assertEquals(1, remote.createPlaylistCalls)
-        val items = store.stored!!.items
-        assertEquals(MigrationItemStatus.SENT, items.first().status)
-        assertEquals(MigrationItemStatus.PENDING, items.last().status)
-        assertEquals(MigrationRunStatus.IN_PROGRESS, store.stored!!.status)
-    }
 
     @Test
     fun firstAuthenticatedAccount_canStartAndOwnsRun() = runTest {
@@ -129,31 +360,36 @@ class PlaylistMigrationCoordinatorTest {
         assertEquals(MigrationRunStatus.COMPLETED, run.status)
         assertEquals(MigrationItemStatus.DONE, run.items.single().status)
         assertEquals("remote-1", run.items.single().remoteId)
-        assertEquals(1, remote.createPlaylistCalls)
+        assertEquals(1, createPlaylistCalls)
     }
 
     @Test
     fun secondAccount_doesNotAssumeRunStartedByFirstAccount() = runTest {
         // u1 inicia, mas o POST fica sem confirmação (item SENT persistido).
-        remote.createResult = ApiResult.NetworkError("rede caiu")
+        createResponder = { _, _ -> throw IOException("rede caiu") }
+        val expectedFailure = MigrationRemotePlaylistResult.Ambiguous(
+            cause = MigrationAmbiguousCause.CONNECTION_FAILURE,
+            statusCode = null,
+            message = "Falha de conexão com o servidor. Tente novamente."
+        )
         assertEquals(
             PlaylistMigrationResult.RemoteCreateFailed(
                 localId = "l1",
-                result = ApiResult.NetworkError("rede caiu")
+                result = expectedFailure
             ),
             coordinator.migrateIfNeeded()
         )
         val runBefore = store.stored!!
         assertEquals(MigrationItemStatus.SENT, runBefore.items.single().status)
-        val remoteCallsBefore = remote.operationOrder.size
+        val remoteCallsBefore = operationOrder.size
 
-        authState.value = AuthUiState.LoggedIn(user("u2"))
+        loginForMigration(authApi, "jwt-u2", "u2")
         val result = coordinator.migrateIfNeeded()
 
         assertEquals(PlaylistMigrationResult.AccountMismatch, result)
         assertEquals(runBefore, store.stored)
-        assertEquals(remoteCallsBefore, remote.operationOrder.size)
-        assertEquals(1, remote.createPlaylistCalls)
+        assertEquals(remoteCallsBefore, operationOrder.size)
+        assertEquals(1, createPlaylistCalls)
     }
 
     @Test
@@ -161,7 +397,7 @@ class PlaylistMigrationCoordinatorTest {
         assertTrue(coordinator.migrateIfNeeded() is PlaylistMigrationResult.Completed)
         val storedCompleted = store.stored
         val ensureCalls = backup.ensureBackupCalls
-        val remoteCalls = remote.operationOrder.size
+        val remoteCalls = operationOrder.size
         val saveCalls = store.saveCalls
 
         val again = coordinator.migrateIfNeeded()
@@ -169,16 +405,20 @@ class PlaylistMigrationCoordinatorTest {
         assertEquals(PlaylistMigrationResult.AlreadyCompleted, again)
         assertEquals(storedCompleted, store.stored)
         assertEquals(ensureCalls, backup.ensureBackupCalls)
-        assertEquals(remoteCalls, remote.operationOrder.size)
+        assertEquals(remoteCalls, operationOrder.size)
         assertEquals(saveCalls, store.saveCalls)
     }
 
     @Test
     fun simultaneousCalls_doNotStartTwoMigrations() = runTest {
         val gate = CompletableDeferred<Unit>()
-        remote.createGate = gate
+        createGate = gate
         val started = CompletableDeferred<Unit>()
-        remote.onOperation = { if (it.startsWith("createPlaylist")) started.complete(Unit) }
+        onOperation = {
+            if (it.startsWith("createPlaylist:") && !started.isCompleted) {
+                started.complete(Unit)
+            }
+        }
 
         val first = async(start = CoroutineStart.UNDISPATCHED) {
             coordinator.migrateIfNeeded()
@@ -187,11 +427,11 @@ class PlaylistMigrationCoordinatorTest {
 
         val second = coordinator.migrateIfNeeded()
         assertEquals(PlaylistMigrationResult.AlreadyRunning, second)
-        assertEquals(1, remote.createPlaylistCalls)
+        assertEquals(1, createPlaylistCalls)
 
         gate.complete(Unit)
         assertTrue(first.await() is PlaylistMigrationResult.Completed)
-        assertEquals(1, remote.createPlaylistCalls)
+        assertEquals(1, createPlaylistCalls)
     }
 
     // -------------------------------------------------------------------------
@@ -200,8 +440,8 @@ class PlaylistMigrationCoordinatorTest {
 
     @Test
     fun post_neverHappensBeforeVerifiedBackup() = runTest {
-        remote.onOperation = { operation ->
-            if (operation.startsWith("createPlaylist")) {
+        onOperation = { operation ->
+            if (operation.startsWith("createPlaylist:")) {
                 assertEquals(1, backup.ensureBackupCalls)
                 assertEquals(1, backup.readVerifiedBackupCalls)
             }
@@ -212,7 +452,7 @@ class PlaylistMigrationCoordinatorTest {
         assertTrue(result is PlaylistMigrationResult.Completed)
         assertEquals(
             listOf("getPlaylists", "createPlaylist:Playlist A"),
-            remote.operationOrder
+            operationOrder
         )
     }
 
@@ -226,8 +466,8 @@ class PlaylistMigrationCoordinatorTest {
         val result = coordinator.migrateIfNeeded()
 
         assertEquals(PlaylistMigrationResult.BackupBlocked(failed), result)
-        assertEquals(0, remote.getPlaylistsCalls)
-        assertEquals(0, remote.createPlaylistCalls)
+        assertEquals(0, getPlaylistsCalls)
+        assertEquals(0, createPlaylistCalls)
         assertEquals(0, store.saveCalls)
     }
 
@@ -241,8 +481,8 @@ class PlaylistMigrationCoordinatorTest {
         val result = coordinator.migrateIfNeeded()
 
         assertEquals(PlaylistMigrationResult.SnapshotReadBlocked(read), result)
-        assertEquals(0, remote.getPlaylistsCalls)
-        assertEquals(0, remote.createPlaylistCalls)
+        assertEquals(0, getPlaylistsCalls)
+        assertEquals(0, createPlaylistCalls)
         assertEquals(0, store.saveCalls)
     }
 
@@ -255,8 +495,8 @@ class PlaylistMigrationCoordinatorTest {
         val result = coordinator.migrateIfNeeded()
 
         assertEquals(PlaylistMigrationResult.SnapshotInvalid, result)
-        assertEquals(0, remote.getPlaylistsCalls)
-        assertEquals(0, remote.createPlaylistCalls)
+        assertEquals(0, getPlaylistsCalls)
+        assertEquals(0, createPlaylistCalls)
         assertEquals(0, store.saveCalls)
     }
 
@@ -290,11 +530,14 @@ class PlaylistMigrationCoordinatorTest {
     @Test
     fun sentIsPersistedBeforeEachPost() = runTest {
         useSnapshot(twoPlaylistsJson())
-        remote.createResultsQueue += ApiResult.Success(remotePlaylist("r1", "Playlist A"))
-        remote.createResultsQueue += ApiResult.Success(remotePlaylist("r2", "Playlist B"))
+        var created = 0
+        createResponder = { _, request ->
+            created++
+            Response.success(summary("r$created", request.name))
+        }
         val observedSent = mutableListOf<String>()
 
-        remote.onOperation = { operation ->
+        onOperation = { operation ->
             if (operation.startsWith("createPlaylist:")) {
                 val name = operation.removePrefix("createPlaylist:")
                 val item = store.stored!!.items.first { it.name == name }
@@ -320,9 +563,12 @@ class PlaylistMigrationCoordinatorTest {
         val result = coordinator.migrateIfNeeded()
 
         assertEquals(PlaylistMigrationResult.PersistenceFailed, result)
-        assertEquals(0, remote.createPlaylistCalls)
+        assertEquals(0, createPlaylistCalls)
         assertEquals(MigrationLoadResult.Unavailable, store.loadRun())
-        assertEquals(MigrationItemStatus.PENDING, store.stored!!.items.single().status)
+        assertEquals(
+            MigrationItemStatus.PENDING,
+            store.stored!!.items.single().status
+        )
     }
 
     @Test
@@ -338,36 +584,40 @@ class PlaylistMigrationCoordinatorTest {
         assertEquals(MigrationItemStatus.DONE, item.status)
         assertEquals("remote-1", item.remoteId)
         assertNull(item.lastError)
-        assertEquals(1, remote.createPlaylistCalls)
+        assertEquals(1, createPlaylistCalls)
     }
 
     @Test
     fun resultPersistenceFailure_doesNotCauseDuplicatePost() = runTest {
         // Chamada 1: inicial; 2: SENT; 3: resultado DONE falha.
         store.failSaveAtCall = 3
-        remote.createResult = ApiResult.Success(remotePlaylist("remote-1", "Playlist A"))
 
         val first = coordinator.migrateIfNeeded()
 
         assertEquals(PlaylistMigrationResult.PersistenceFailed, first)
-        assertEquals(1, remote.createPlaylistCalls)
+        assertEquals(1, createPlaylistCalls)
         assertEquals(MigrationLoadResult.Unavailable, store.loadRun())
 
         // Reinício de processo: recupera o journal persistido (SENT) e
         // reconcilia contra a lista remota, sem novo POST.
         val persistedSentRun = store.stored!!
-        assertEquals(MigrationItemStatus.SENT, persistedSentRun.items.single().status)
+        assertEquals(
+            MigrationItemStatus.SENT,
+            persistedSentRun.items.single().status
+        )
         val restartedStore = FakePlaylistMigrationStore()
         restartedStore.saveRun(persistedSentRun)
-        remote.playlistsResult = ApiResult.Success(
-            listOf(remotePlaylist("remote-1", "Playlist A"))
-        )
+        playlistsResponder = {
+            Response.success(
+                listOf(summary("remote-1", "Playlist A"))
+            )
+        }
         val restarted = buildCoordinator(store = restartedStore)
 
         val restartedResult = restarted.migrateIfNeeded()
 
         assertTrue(restartedResult is PlaylistMigrationResult.Completed)
-        assertEquals(1, remote.createPlaylistCalls)
+        assertEquals(1, createPlaylistCalls)
         assertEquals(
             "remote-1",
             restartedStore.stored!!.items.single().remoteId
@@ -378,32 +628,86 @@ class PlaylistMigrationCoordinatorTest {
     fun cancellationAfterSent_allowsLaterReconciliation() = runTest {
         val started = CompletableDeferred<Unit>()
         val gate = CompletableDeferred<Unit>()
-        remote.createGate = gate
-        remote.onOperation = { if (it.startsWith("createPlaylist")) started.complete(Unit) }
+        createGate = gate
+        onOperation = {
+            if (it.startsWith("createPlaylist:") && !started.isCompleted) {
+                started.complete(Unit)
+            }
+        }
 
         val job = launch(start = CoroutineStart.UNDISPATCHED) {
             coordinator.migrateIfNeeded()
         }
         started.await()
-        assertEquals(MigrationItemStatus.SENT, store.stored!!.items.single().status)
+        assertEquals(
+            MigrationItemStatus.SENT,
+            store.stored!!.items.single().status
+        )
 
         job.cancel()
         job.join()
-
-        remote.createGate = null
-        remote.playlistsResult = ApiResult.Success(
-            listOf(remotePlaylist("remote-cancel", "Playlist A"))
+        assertTrue(job.isCancelled)
+        assertEquals(
+            MigrationItemStatus.SENT,
+            store.stored!!.items.single().status
         )
+
+        createGate = null
+        playlistsResponder = {
+            Response.success(
+                listOf(summary("remote-cancel", "Playlist A"))
+            )
+        }
 
         val result = coordinator.migrateIfNeeded()
 
         assertTrue(result is PlaylistMigrationResult.Completed)
-        assertEquals(1, remote.createPlaylistCalls)
+        assertEquals(1, createPlaylistCalls)
         assertEquals(
             "remote-cancel",
             store.stored!!.items.single().remoteId
         )
+        // A retomada é uma nova execução lógica: novo executionNonce, mas
+        // os contextos da primeira execução permanecem com a identidade dela.
+        assertEquals(3, contexts.size)
+        val firstExecutionNonce = contexts[0].executionNonce
+        assertEquals(firstExecutionNonce, contexts[1].executionNonce)
+        assertTrue(firstExecutionNonce != contexts[2].executionNonce)
+        assertEquals(
+            MigrationOperationType.FETCH_PLAYLISTS,
+            contexts[2].operationType
+        )
     }
+
+    @Test
+    fun authRejectedWithoutSessionChange_preservesSentWithoutRetry() =
+        runTest {
+            beforeDispatch = { context ->
+                if (context.operationType ==
+                    MigrationOperationType.CREATE_PLAYLIST
+                ) {
+                    // Consome o contexto antes do gate do handler; a segunda
+                    // autorização falha sem trocar a sessão.
+                    provider.gate.authorize(context)
+                }
+            }
+
+            val result = coordinator.migrateIfNeeded()
+
+            assertTrue(result is PlaylistMigrationResult.RemoteCreateFailed)
+            val failed = result as PlaylistMigrationResult.RemoteCreateFailed
+            assertEquals("l1", failed.localId)
+            val rejected = failed.result
+            assertTrue(rejected is MigrationRemotePlaylistResult.AuthRejected)
+            assertEquals(
+                MigrationAuthFailure.CONTEXT_ALREADY_USED,
+                (rejected as MigrationRemotePlaylistResult.AuthRejected).failure
+            )
+            assertEquals(1, createPlaylistCalls)
+            val item = store.stored!!.items.single()
+            assertEquals(MigrationItemStatus.SENT, item.status)
+            assertNull(item.remoteId)
+        }
 
     // -------------------------------------------------------------------------
     // Reconciliação e ambiguidade
@@ -411,25 +715,26 @@ class PlaylistMigrationCoordinatorTest {
 
     @Test
     fun sentWithUniqueCandidate_isAssociatedWithoutPost() = runTest {
-        store.saveRun(sentRun(item("l1", "Playlist A", SENT)))
-        remote.playlistsResult = ApiResult.Success(
-            listOf(
-                remotePlaylist("initial", "Playlist A"),
-                remotePlaylist("candidate", "Playlist A")
+        store.saveRun(
+            sentRun(item("l1", "Playlist A", SENT)).copy(
+                preMigrationSnapshot = listOf(
+                    RemotePlaylistSnapshot("initial", "Playlist A", 0)
+                )
             )
         )
-        // Inicial "initial" já existia antes da migração e deve ser excluído.
-        val run = store.stored!!.copy(
-            preMigrationSnapshot = listOf(
-                RemotePlaylistSnapshot("initial", "Playlist A", 0)
+        playlistsResponder = {
+            Response.success(
+                listOf(
+                    summary("initial", "Playlist A"),
+                    summary("candidate", "Playlist A")
+                )
             )
-        )
-        store.saveRun(run)
+        }
 
         val result = coordinator.migrateIfNeeded()
 
         assertTrue(result is PlaylistMigrationResult.Completed)
-        assertEquals(0, remote.createPlaylistCalls)
+        assertEquals(0, createPlaylistCalls)
         val item = store.stored!!.items.single()
         assertEquals(MigrationItemStatus.DONE, item.status)
         assertEquals("candidate", item.remoteId)
@@ -443,14 +748,14 @@ class PlaylistMigrationCoordinatorTest {
             )
         )
         store.saveRun(seeded)
-        remote.playlistsResult = ApiResult.Success(
-            listOf(remotePlaylist("old", "Playlist A"))
-        )
+        playlistsResponder = {
+            Response.success(listOf(summary("old", "Playlist A")))
+        }
 
         val result = coordinator.migrateIfNeeded()
 
         assertTrue(result is PlaylistMigrationResult.Incomplete)
-        assertEquals(0, remote.createPlaylistCalls)
+        assertEquals(0, createPlaylistCalls)
         assertEquals(
             MigrationItemStatus.AMBIGUOUS,
             store.stored!!.items.single().status
@@ -460,17 +765,19 @@ class PlaylistMigrationCoordinatorTest {
     @Test
     fun multipleCandidates_resultInAmbiguousWithoutPost() = runTest {
         store.saveRun(sentRun(item("l1", "Playlist A", SENT)))
-        remote.playlistsResult = ApiResult.Success(
-            listOf(
-                remotePlaylist("c1", "Playlist A"),
-                remotePlaylist("c2", "Playlist A")
+        playlistsResponder = {
+            Response.success(
+                listOf(
+                    summary("c1", "Playlist A"),
+                    summary("c2", "Playlist A")
+                )
             )
-        )
+        }
 
         val result = coordinator.migrateIfNeeded()
 
         assertTrue(result is PlaylistMigrationResult.Incomplete)
-        assertEquals(0, remote.createPlaylistCalls)
+        assertEquals(0, createPlaylistCalls)
         val ambiguous = store.stored!!.items.single()
         assertEquals(MigrationItemStatus.AMBIGUOUS, ambiguous.status)
         assertNull(ambiguous.remoteId)
@@ -479,14 +786,14 @@ class PlaylistMigrationCoordinatorTest {
     @Test
     fun noCandidate_resultsInAmbiguousWithoutPost() = runTest {
         store.saveRun(sentRun(item("l1", "Playlist A", SENT)))
-        remote.playlistsResult = ApiResult.Success(
-            listOf(remotePlaylist("other-name", "Outra"))
-        )
+        playlistsResponder = {
+            Response.success(listOf(summary("other-name", "Outra")))
+        }
 
         val result = coordinator.migrateIfNeeded()
 
         assertTrue(result is PlaylistMigrationResult.Incomplete)
-        assertEquals(0, remote.createPlaylistCalls)
+        assertEquals(0, createPlaylistCalls)
         assertEquals(
             MigrationItemStatus.AMBIGUOUS,
             store.stored!!.items.single().status
@@ -506,8 +813,8 @@ class PlaylistMigrationCoordinatorTest {
         val result = coordinator.migrateIfNeeded()
 
         assertTrue(result is PlaylistMigrationResult.Incomplete)
-        assertEquals(0, remote.createPlaylistCalls)
-        assertEquals(0, remote.getPlaylistsCalls)
+        assertEquals(0, createPlaylistCalls)
+        assertEquals(0, getPlaylistsCalls)
         assertEquals(
             MigrationItemStatus.PENDING,
             store.stored!!.items.first { it.localId == "l2" }.status
@@ -515,31 +822,24 @@ class PlaylistMigrationCoordinatorTest {
     }
 
     @Test
-    fun newReconciliation_neverPostsAndAssociatesUniqueCandidate() = runTest {
-        store.saveRun(sentRun(item("l1", "Playlist A", AMBIGUOUS)))
-        remote.playlistsResult = ApiResult.Success(
-            listOf(remotePlaylist("candidate", "Playlist A"))
-        )
+    fun ambiguousCreate_isNotRetriedOnResumeAndReconciles() = runTest {
+        createResponder = { _, _ -> summaryError(500, "erro") }
 
-        val result = coordinator.reconcileAmbiguous("l1")
+        val first = coordinator.migrateIfNeeded()
 
-        assertTrue(result is PlaylistMigrationResult.Completed)
-        assertEquals(0, remote.createPlaylistCalls)
-        assertEquals(1, remote.getPlaylistsCalls)
-        val item = store.stored!!.items.single()
-        assertEquals(MigrationItemStatus.DONE, item.status)
-        assertEquals("candidate", item.remoteId)
-    }
+        assertTrue(first is PlaylistMigrationResult.RemoteCreateFailed)
+        assertEquals(1, createPlaylistCalls)
+        val sentItem = store.stored!!.items.single()
+        assertEquals(MigrationItemStatus.SENT, sentItem.status)
+        assertNull(sentItem.remoteId)
 
-    @Test
-    fun newReconciliationWithoutCandidate_staysAmbiguousWithoutPost() = runTest {
-        store.saveRun(sentRun(item("l1", "Playlist A", AMBIGUOUS)))
-        remote.playlistsResult = ApiResult.Success(emptyList())
+        // Retomada: sem candidato, vira AMBIGUOUS sem novo POST.
+        playlistsResponder = { Response.success(emptyList()) }
 
-        val result = coordinator.reconcileAmbiguous("l1")
+        val second = coordinator.migrateIfNeeded()
 
-        assertTrue(result is PlaylistMigrationResult.Incomplete)
-        assertEquals(0, remote.createPlaylistCalls)
+        assertTrue(second is PlaylistMigrationResult.Incomplete)
+        assertEquals(1, createPlaylistCalls)
         assertEquals(
             MigrationItemStatus.AMBIGUOUS,
             store.stored!!.items.single().status
@@ -547,18 +847,309 @@ class PlaylistMigrationCoordinatorTest {
     }
 
     @Test
+    fun newReconciliation_neverPostsAndAssociatesUniqueCandidate() = runTest {
+        store.saveRun(sentRun(item("l1", "Playlist A", AMBIGUOUS)))
+        playlistsResponder = {
+            Response.success(listOf(summary("candidate", "Playlist A")))
+        }
+
+        val result = coordinator.reconcileAmbiguous("l1")
+
+        assertTrue(result is PlaylistMigrationResult.Completed)
+        assertEquals(0, createPlaylistCalls)
+        assertEquals(1, getPlaylistsCalls)
+        assertEquals(1, contexts.size)
+        assertEquals(
+            MigrationOperationType.FETCH_PLAYLISTS,
+            contexts.single().operationType
+        )
+        val item = store.stored!!.items.single()
+        assertEquals(MigrationItemStatus.DONE, item.status)
+        assertEquals("candidate", item.remoteId)
+    }
+
+    @Test
+    fun newReconciliationWithoutCandidate_staysAmbiguousWithoutPost() =
+        runTest {
+            store.saveRun(sentRun(item("l1", "Playlist A", AMBIGUOUS)))
+            playlistsResponder = { Response.success(emptyList()) }
+
+            val result = coordinator.reconcileAmbiguous("l1")
+
+            assertTrue(result is PlaylistMigrationResult.Incomplete)
+            assertEquals(0, createPlaylistCalls)
+            assertEquals(
+                MigrationItemStatus.AMBIGUOUS,
+                store.stored!!.items.single().status
+            )
+        }
+
+    @Test
     fun skipAmbiguous_persistsSkippedWithoutRemoteOrPost() = runTest {
         store.saveRun(sentRun(item("l1", "Playlist A", AMBIGUOUS)))
-        val callsBefore = remote.operationOrder.size
+        val callsBefore = operationOrder.size
+        val noncesBefore = generatedNonces.size
 
         val result = coordinator.skipAmbiguous("l1")
 
         assertTrue(result is PlaylistMigrationResult.Completed)
-        assertEquals(callsBefore, remote.operationOrder.size)
-        assertEquals(0, remote.createPlaylistCalls)
+        assertEquals(callsBefore, operationOrder.size)
+        assertEquals(noncesBefore, generatedNonces.size)
+        assertEquals(0, createPlaylistCalls)
         val item = store.stored!!.items.single()
         assertEquals(MigrationItemStatus.SKIPPED, item.status)
         assertNull(item.remoteId)
+    }
+
+    @Test
+    fun reconciliationFailure_mapsTypedServerErrorWithoutPost() = runTest {
+        store.saveRun(sentRun(item("l1", "Playlist A", SENT)))
+        playlistsResponder = { listError(503, "indisponível") }
+
+        val result = coordinator.migrateIfNeeded()
+
+        assertEquals(
+            PlaylistMigrationResult.RemoteListFailed(
+                MigrationRemotePlaylistResult.ServerError(
+                    statusCode = 503,
+                    message = "indisponível"
+                )
+            ),
+            result
+        )
+        assertEquals(0, createPlaylistCalls)
+        assertEquals(
+            MigrationItemStatus.SENT,
+            store.stored!!.items.single().status
+        )
+    }
+
+    // -------------------------------------------------------------------------
+    // Política de FAILED e validação de remoteId
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun remoteCreateValidationError_marksFailedWithoutRetry() = runTest {
+        createResponder = { _, _ -> summaryError(400, "nome inválido") }
+
+        val first = coordinator.migrateIfNeeded()
+
+        assertEquals(
+            PlaylistMigrationResult.RemoteCreateRejected(
+                localId = "l1",
+                result = MigrationRemotePlaylistResult.ValidationError(
+                    statusCode = 400,
+                    message = "nome inválido"
+                )
+            ),
+            first
+        )
+        val failedItem = store.stored!!.items.single()
+        assertEquals(MigrationItemStatus.FAILED, failedItem.status)
+        assertNull(failedItem.remoteId)
+        assertEquals("create_rejected", failedItem.lastError)
+        assertEquals(1, createPlaylistCalls)
+
+        // Retomada conclui o run sem novo POST.
+        val second = coordinator.migrateIfNeeded()
+
+        assertTrue(second is PlaylistMigrationResult.Completed)
+        assertEquals(1, createPlaylistCalls)
+    }
+
+    @Test
+    fun remoteCreateInvalidInput_marksFailedWithoutPost() = runTest {
+        useSnapshot(
+            """[{"id":"l1","name":"   ","createdAt":1,"coverId":null,"isPublic":true}]"""
+        )
+
+        val result = coordinator.migrateIfNeeded()
+
+        assertEquals(
+            PlaylistMigrationResult.RemoteCreateRejected(
+                localId = "l1",
+                result = MigrationRemotePlaylistResult.InvalidInput(
+                    "Informe um nome para a playlist."
+                )
+            ),
+            result
+        )
+        assertEquals(0, createPlaylistCalls)
+        val failedItem = store.stored!!.items.single()
+        assertEquals(MigrationItemStatus.FAILED, failedItem.status)
+        assertNull(failedItem.remoteId)
+        assertEquals("create_rejected", failedItem.lastError)
+    }
+
+    @Test
+    fun remoteCreateTimeout_staysSent() = runTest {
+        createResponder = { _, _ ->
+            throw SocketTimeoutException("read timed out")
+        }
+
+        val result = coordinator.migrateIfNeeded()
+
+        assertEquals(
+            PlaylistMigrationResult.RemoteCreateFailed(
+                localId = "l1",
+                result = MigrationRemotePlaylistResult.Ambiguous(
+                    cause = MigrationAmbiguousCause.TIMEOUT,
+                    statusCode = null,
+                    message = "A conexão demorou demais. Tente novamente."
+                )
+            ),
+            result
+        )
+        val item = store.stored!!.items.single()
+        assertEquals(MigrationItemStatus.SENT, item.status)
+        assertNull(item.remoteId)
+    }
+
+    @Test
+    fun remoteCreateHttp408_staysSent() = runTest {
+        createResponder = { _, _ -> summaryError(408, "timeout") }
+
+        val result = coordinator.migrateIfNeeded()
+
+        assertEquals(
+            PlaylistMigrationResult.RemoteCreateFailed(
+                localId = "l1",
+                result = MigrationRemotePlaylistResult.Ambiguous(
+                    cause = MigrationAmbiguousCause.TIMEOUT,
+                    statusCode = 408,
+                    message = "timeout"
+                )
+            ),
+            result
+        )
+        assertEquals(
+            MigrationItemStatus.SENT,
+            store.stored!!.items.single().status
+        )
+    }
+
+    @Test
+    fun remoteCreateServerError_staysSentAsAmbiguous() = runTest {
+        createResponder = { _, _ -> summaryError(500, "tempo esgotado") }
+
+        val result = coordinator.migrateIfNeeded()
+
+        assertEquals(
+            PlaylistMigrationResult.RemoteCreateFailed(
+                localId = "l1",
+                result = MigrationRemotePlaylistResult.Ambiguous(
+                    cause = MigrationAmbiguousCause.SERVER_ERROR,
+                    statusCode = 500,
+                    message = "tempo esgotado"
+                )
+            ),
+            result
+        )
+        assertEquals(1, createPlaylistCalls)
+        val item = store.stored!!.items.single()
+        assertEquals(MigrationItemStatus.SENT, item.status)
+        assertNull(item.remoteId)
+    }
+
+    @Test
+    fun remoteCreateInvalidResponseAfterWrite_staysSent() = runTest {
+        createResponder = { _, _ ->
+            Response.success(summary(id = "", name = "Playlist A"))
+        }
+
+        val result = coordinator.migrateIfNeeded()
+
+        assertEquals(
+            PlaylistMigrationResult.RemoteCreateFailed(
+                localId = "l1",
+                result = MigrationRemotePlaylistResult.Ambiguous(
+                    cause = MigrationAmbiguousCause.INVALID_RESPONSE,
+                    statusCode = 200,
+                    message = "Resposta inválida do servidor."
+                )
+            ),
+            result
+        )
+        val item = store.stored!!.items.single()
+        assertEquals(MigrationItemStatus.SENT, item.status)
+        assertNull(item.remoteId)
+    }
+
+    @Test
+    fun remoteCreateConnectionFailureAfterPotentialSend_staysSent() =
+        runTest {
+            createResponder = { _, _ -> throw IOException("reset after write") }
+
+            val result = coordinator.migrateIfNeeded()
+
+            assertEquals(
+                PlaylistMigrationResult.RemoteCreateFailed(
+                    localId = "l1",
+                    result = MigrationRemotePlaylistResult.Ambiguous(
+                        cause = MigrationAmbiguousCause.CONNECTION_FAILURE,
+                        statusCode = null,
+                        message =
+                            "Falha de conexão com o servidor. Tente novamente."
+                    )
+                ),
+                result
+            )
+            val item = store.stored!!.items.single()
+            assertEquals(MigrationItemStatus.SENT, item.status)
+            assertNull(item.remoteId)
+        }
+
+    @Test
+    fun remoteIdFromInitialSnapshot_isRejectedAndPreservesSent() = runTest {
+        playlistsResponder = {
+            Response.success(listOf(summary("existing", "Existente")))
+        }
+        createResponder = { _, _ ->
+            Response.success(summary("existing", "Playlist A"))
+        }
+
+        val result = coordinator.migrateIfNeeded()
+
+        assertEquals(
+            PlaylistMigrationResult.RemoteCreateFailed(
+                localId = "l1",
+                result = MigrationRemotePlaylistResult.Success(
+                    summary("existing", "Playlist A")
+                )
+            ),
+            result
+        )
+        assertEquals(1, createPlaylistCalls)
+        val item = store.stored!!.items.single()
+        assertEquals(MigrationItemStatus.SENT, item.status)
+        assertNull(item.remoteId)
+    }
+
+    @Test
+    fun remoteIdUsedByAnotherItem_isRejectedAndPreservesSent() = runTest {
+        useSnapshot(twoPlaylistsJson())
+        createResponder = { _, request ->
+            Response.success(summary("shared", request.name))
+        }
+
+        val result = coordinator.migrateIfNeeded()
+
+        assertEquals(
+            PlaylistMigrationResult.RemoteCreateFailed(
+                localId = "l2",
+                result = MigrationRemotePlaylistResult.Success(
+                    summary("shared", "Playlist B")
+                )
+            ),
+            result
+        )
+        assertEquals(2, createPlaylistCalls)
+        val first = store.stored!!.items.first { it.localId == "l1" }
+        val second = store.stored!!.items.first { it.localId == "l2" }
+        assertEquals(MigrationItemStatus.DONE, first.status)
+        assertEquals("shared", first.remoteId)
+        assertEquals(MigrationItemStatus.SENT, second.status)
+        assertNull(second.remoteId)
     }
 
     // -------------------------------------------------------------------------
@@ -568,8 +1159,13 @@ class PlaylistMigrationCoordinatorTest {
     @Test
     fun coverId_isMirroredUnderCorrectRemoteIdAndUser() = runTest {
         useSnapshot(twoPlaylistsJson())
-        remote.createResultsQueue += ApiResult.Success(remotePlaylist("r-a", "Playlist A"))
-        remote.createResultsQueue += ApiResult.Success(remotePlaylist("r-b", "Playlist B"))
+        createResponder = { _, request ->
+            val id = when (request.name) {
+                "Playlist A" -> "r-a"
+                else -> "r-b"
+            }
+            Response.success(summary(id, request.name))
+        }
 
         val result = coordinator.migrateIfNeeded()
 
@@ -587,7 +1183,7 @@ class PlaylistMigrationCoordinatorTest {
         val first = coordinator.migrateIfNeeded()
 
         assertTrue(first is PlaylistMigrationResult.Incomplete)
-        assertEquals(1, remote.createPlaylistCalls)
+        assertEquals(1, createPlaylistCalls)
         val failedItem = store.stored!!.items.single()
         assertEquals(MigrationItemStatus.DONE, failedItem.status)
         assertEquals("remote-1", failedItem.remoteId)
@@ -599,7 +1195,7 @@ class PlaylistMigrationCoordinatorTest {
         val second = coordinator.migrateIfNeeded()
 
         assertTrue(second is PlaylistMigrationResult.Completed)
-        assertEquals(1, remote.createPlaylistCalls)
+        assertEquals(1, createPlaylistCalls)
         assertEquals("sunset", coverStore.getCoverId("u1", "remote-1"))
         assertEquals(MigrationRunStatus.COMPLETED, store.stored!!.status)
         assertNull(store.stored!!.items.single().lastError)
@@ -618,32 +1214,31 @@ class PlaylistMigrationCoordinatorTest {
         assertTrue(result is PlaylistMigrationResult.Completed)
         assertEquals(json, source.json)
         assertEquals(1, source.readCalls)
-        assertEquals(json, String(files.backupBytes!!, Charsets.UTF_8))
+        assertEquals(
+            json,
+            String(files.backupBytes!!, Charsets.UTF_8)
+        )
         assertEquals(1, files.writeBackupCalls)
         assertEquals(1, files.writeSidecarCalls)
-        assertEquals(1, remote.createPlaylistCalls)
+        assertEquals(1, createPlaylistCalls)
     }
 
     @Test
     fun createdPlaylists_usePrivateCreationPathOnly() = runTest {
-        useSnapshot(
-            """[{"id":"l1","name":"Playlist A","createdAt":1,"coverId":null,"isPublic":true}]"""
-        )
-        remote.createResult = ApiResult.Success(
-            remotePlaylist("remote-1", "Playlist A", isPublic = false)
-        )
-
         val result = coordinator.migrateIfNeeded()
 
         assertTrue(result is PlaylistMigrationResult.Completed)
         assertEquals(
             listOf("getPlaylists", "createPlaylist:Playlist A"),
-            remote.operationOrder
+            operationOrder
         )
-        // Verifica que createPlaylist recebeu apenas o nome da playlist.
-        // A interface RemotePlaylistSource.createPlaylist(name: String) limita os
-        // parâmetros ao nome; a privacidade é decisão do endpoint remoto.
-        assertEquals("Playlist A", remote.lastCreateName)
+        assertEquals(
+            MigrationCreatePlaylistRequest(
+                name = "Playlist A",
+                isPublic = false
+            ),
+            lastCreateRequest
+        )
         assertEquals(MigrationRunStatus.COMPLETED, store.stored!!.status)
     }
 
@@ -653,11 +1248,13 @@ class PlaylistMigrationCoordinatorTest {
 
     @Test
     fun newRun_persistsInitialRemoteSnapshotBeforeAnyPost() = runTest {
-        remote.playlistsResult = ApiResult.Success(
-            listOf(remotePlaylist("existing", "Existente", trackCount = 3))
-        )
-        remote.onOperation = { operation ->
-            if (operation.startsWith("createPlaylist")) {
+        playlistsResponder = {
+            Response.success(
+                listOf(summary("existing", "Existente", trackCount = 3))
+            )
+        }
+        onOperation = { operation ->
+            if (operation.startsWith("createPlaylist:")) {
                 assertEquals(
                     listOf(RemotePlaylistSnapshot("existing", "Existente", 3)),
                     store.stored!!.preMigrationSnapshot
@@ -676,42 +1273,22 @@ class PlaylistMigrationCoordinatorTest {
 
     @Test
     fun initialRemoteListFailure_preventsJournalAndPost() = runTest {
-        remote.playlistsResult = ApiResult.NetworkError("sem rede")
+        playlistsResponder = { listError(500, "sem rede") }
 
         val result = coordinator.migrateIfNeeded()
 
         assertEquals(
             PlaylistMigrationResult.InitialRemoteListFailed(
-                ApiResult.NetworkError("sem rede")
+                MigrationRemotePlaylistResult.ServerError(
+                    statusCode = 500,
+                    message = "sem rede"
+                )
             ),
             result
         )
         assertEquals(0, store.saveCalls)
-        assertEquals(0, remote.createPlaylistCalls)
+        assertEquals(0, createPlaylistCalls)
     }
-
-    @Test
-    fun remoteCreateFailure_leavesSentPersistedWithoutDuplicatePost() = runTest {
-        remote.createResult = ApiResult.Timeout("tempo esgotado")
-
-        val result = coordinator.migrateIfNeeded()
-
-        assertEquals(
-            PlaylistMigrationResult.RemoteCreateFailed(
-                localId = "l1",
-                result = ApiResult.Timeout("tempo esgotado")
-            ),
-            result
-        )
-        assertEquals(1, remote.createPlaylistCalls)
-        val item = store.stored!!.items.single()
-        assertEquals(MigrationItemStatus.SENT, item.status)
-        assertNull(item.remoteId)
-    }
-
-    // -------------------------------------------------------------------------
-    // Recuperação
-    // -------------------------------------------------------------------------
 
     @Test
     fun corruptedJournal_blocksBeforeBackupOrRemote() = runTest {
@@ -721,42 +1298,47 @@ class PlaylistMigrationCoordinatorTest {
 
         assertEquals(PlaylistMigrationResult.JournalCorrupted, result)
         assertEquals(0, backup.ensureBackupCalls)
-        assertEquals(0, remote.getPlaylistsCalls)
-        assertEquals(0, remote.createPlaylistCalls)
+        assertEquals(0, getPlaylistsCalls)
+        assertEquals(0, createPlaylistCalls)
     }
 
     @Test
-    fun pendingRunWithoutInitialSnapshot_capturesAndPersistsBeforePost() = runTest {
-        store.saveRun(
-            inProgressRun(item("l1", "Playlist A", PENDING))
-                .copy(preMigrationSnapshot = null)
-        )
-        remote.playlistsResult = ApiResult.Success(
-            listOf(remotePlaylist("existing", "Existente", trackCount = 2))
-        )
-        remote.createResult = ApiResult.Success(
-            remotePlaylist("remote-1", "Playlist A")
-        )
-        remote.onOperation = { operation ->
-            if (operation.startsWith("createPlaylist")) {
-                val persisted = store.stored!!
-                assertEquals(
-                    listOf(RemotePlaylistSnapshot("existing", "Existente", 2)),
-                    persisted.preMigrationSnapshot
+    fun pendingRunWithoutInitialSnapshot_capturesAndPersistsBeforePost() =
+        runTest {
+            store.saveRun(
+                inProgressRun(item("l1", "Playlist A", PENDING))
+                    .copy(preMigrationSnapshot = null)
+            )
+            playlistsResponder = {
+                Response.success(
+                    listOf(summary("existing", "Existente", trackCount = 2))
                 )
-                assertEquals(MigrationItemStatus.SENT, persisted.items.single().status)
             }
+            onOperation = { operation ->
+                if (operation.startsWith("createPlaylist:")) {
+                    val persisted = store.stored!!
+                    assertEquals(
+                        listOf(
+                            RemotePlaylistSnapshot("existing", "Existente", 2)
+                        ),
+                        persisted.preMigrationSnapshot
+                    )
+                    assertEquals(
+                        MigrationItemStatus.SENT,
+                        persisted.items.single().status
+                    )
+                }
+            }
+
+            val result = coordinator.migrateIfNeeded()
+
+            assertTrue(result is PlaylistMigrationResult.Completed)
+            assertEquals(1, createPlaylistCalls)
+            assertEquals(
+                listOf(RemotePlaylistSnapshot("existing", "Existente", 2)),
+                store.stored!!.preMigrationSnapshot
+            )
         }
-
-        val result = coordinator.migrateIfNeeded()
-
-        assertTrue(result is PlaylistMigrationResult.Completed)
-        assertEquals(1, remote.createPlaylistCalls)
-        assertEquals(
-            listOf(RemotePlaylistSnapshot("existing", "Existente", 2)),
-            store.stored!!.preMigrationSnapshot
-        )
-    }
 
     @Test
     fun sentRunWithoutInitialSnapshot_isInvalidWithoutRemoteOrPost() = runTest {
@@ -769,30 +1351,28 @@ class PlaylistMigrationCoordinatorTest {
 
         assertEquals(PlaylistMigrationResult.InvalidState, result)
         assertEquals(0, backup.ensureBackupCalls)
-        assertEquals(0, remote.getPlaylistsCalls)
-        assertEquals(0, remote.createPlaylistCalls)
+        assertEquals(0, getPlaylistsCalls)
+        assertEquals(0, createPlaylistCalls)
     }
 
     @Test
     fun candidateWithTracks_isNotAcceptedForReconciliation() = runTest {
         store.saveRun(sentRun(item("l1", "Playlist A", SENT)))
-        remote.playlistsResult = ApiResult.Success(
-            listOf(remotePlaylist("with-tracks", "Playlist A", trackCount = 3))
-        )
+        playlistsResponder = {
+            Response.success(
+                listOf(summary("with-tracks", "Playlist A", trackCount = 3))
+            )
+        }
 
         val result = coordinator.migrateIfNeeded()
 
         assertTrue(result is PlaylistMigrationResult.Incomplete)
-        assertEquals(0, remote.createPlaylistCalls)
+        assertEquals(0, createPlaylistCalls)
         assertEquals(
             MigrationItemStatus.AMBIGUOUS,
             store.stored!!.items.single().status
         )
     }
-
-    // -------------------------------------------------------------------------
-    // Helpers
-    // -------------------------------------------------------------------------
 
     @Test
     fun storeUnavailableAfterSaveFailure_stopsSession() = runTest {
@@ -812,42 +1392,48 @@ class PlaylistMigrationCoordinatorTest {
         assertEquals(loadCallsAfterFailure + 1, store.loadCalls)
         assertEquals(saveCallsAfterFailure, store.saveCalls)
         assertEquals(backupCalls, backup.ensureBackupCalls)
-        assertEquals(0, remote.createPlaylistCalls)
+        assertEquals(0, createPlaylistCalls)
     }
 
     @Test
-    fun persistenceFailure_neverRecreatesStoreOrRetriesAutomatically() = runTest {
-        store.failSaveAtCall = 2
-        assertEquals(
-            PlaylistMigrationResult.PersistenceFailed,
-            coordinator.migrateIfNeeded()
-        )
+    fun persistenceFailure_neverRecreatesStoreOrRetriesAutomatically() =
+        runTest {
+            store.failSaveAtCall = 2
+            assertEquals(
+                PlaylistMigrationResult.PersistenceFailed,
+                coordinator.migrateIfNeeded()
+            )
 
-        // A mesma instância continua envenenada e nenhuma escrita é feita.
-        store.failSaveAtCall = null
-        val saves = store.saveCalls
-        assertEquals(
-            PlaylistMigrationResult.StoreUnavailable,
-            coordinator.migrateIfNeeded()
-        )
-        assertEquals(saves, store.saveCalls)
-        assertEquals(0, remote.createPlaylistCalls)
-    }
+            // A mesma instância continua envenenada e nenhuma escrita é feita.
+            store.failSaveAtCall = null
+            val saves = store.saveCalls
+            assertEquals(
+                PlaylistMigrationResult.StoreUnavailable,
+                coordinator.migrateIfNeeded()
+            )
+            assertEquals(saves, store.saveCalls)
+            assertEquals(0, createPlaylistCalls)
+        }
 
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
 
+    private fun recordOperation(operation: String) {
+        operationOrder += operation
+        onOperation?.invoke(operation)
+    }
+
     private fun buildCoordinator(
         store: PlaylistMigrationStore = this.store,
         backup: PlaylistMigrationBackup = this.backup,
-        remote: RemotePlaylistSource = this.remote,
         cover: PlaylistCoverStore = this.coverStore,
-        auth: MutableStateFlow<AuthUiState> = this.authState
+        auth: StateFlow<AuthUiState> = AuthSession.state
     ): PlaylistMigrationCoordinator = PlaylistMigrationCoordinator(
         store = store,
         backup = backup,
-        remoteSource = remote,
+        remoteRepository = repository,
+        sessionProvider = provider,
         coverStore = cover,
         authState = auth,
         ioDispatcher = Dispatchers.Unconfined,
@@ -866,21 +1452,34 @@ class PlaylistMigrationCoordinatorTest {
         )
     }
 
-    private fun user(id: String) = UserProfileResponse(id = id)
-
-    private fun remotePlaylist(
+    private fun summary(
         id: String,
         name: String,
-        trackCount: Int = 0,
-        isPublic: Boolean = false
-    ) = Playlist(
+        trackCount: Int = 0
+    ) = MigrationPlaylistSummaryResponse(
         id = id,
         name = name,
-        createdAt = 0L,
+        description = null,
         trackCount = trackCount,
-        isPublic = isPublic,
-        isRemote = true
+        coverUrl = null,
+        updatedAtUtc = "2026-12-14T14:00:00Z"
     )
+
+    private fun summaryError(
+        code: Int,
+        message: String
+    ): Response<MigrationPlaylistSummaryResponse> =
+        Response.error(code, errorBody(message))
+
+    private fun listError(
+        code: Int,
+        message: String
+    ): Response<List<MigrationPlaylistSummaryResponse>> =
+        Response.error(code, errorBody(message))
+
+    private fun errorBody(message: String) =
+        """{"message":"$message"}"""
+            .toResponseBody("application/json".toMediaType())
 
     private fun twoPlaylistsJson(): String =
         """[{"id":"l1","name":"Playlist A","createdAt":1,"coverId":"sunset","isPublic":true},""" +
@@ -926,8 +1525,6 @@ class PlaylistMigrationCoordinatorTest {
         val PENDING = MigrationItemStatus.PENDING
         val DONE = MigrationItemStatus.DONE
         val AMBIGUOUS = MigrationItemStatus.AMBIGUOUS
-
-        const val IO_THREAD_NAME = "migration-io-test"
     }
 }
 
