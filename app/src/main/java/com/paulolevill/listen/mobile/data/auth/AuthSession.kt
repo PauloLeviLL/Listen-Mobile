@@ -137,6 +137,50 @@ object AuthSession {
         return session.token.takeIf { it.isNotBlank() }
     }
 
+    /**
+     * Captura atomicamente um snapshot da sessão autenticada atual.
+     *
+     * Retorna null quando não há sessão publicada como [AuthUiState.LoggedIn],
+     * quando o usuário/token estão inválidos ou quando a sessão já expirou no
+     * instante informado. Usuário e token vêm sempre do mesmo
+     * [StoredAuthSession] lido sob `sessionLock`.
+     */
+    fun captureSnapshot(
+        nowMillis: Long = System.currentTimeMillis()
+    ): AuthSessionSnapshot? = synchronized(sessionLock) {
+        val session = currentSession ?: return@synchronized null
+        if (_state.value !is AuthUiState.LoggedIn) return@synchronized null
+        if (session.token.isBlank() ||
+            session.user.id.isBlank() ||
+            session.expiresAtUtc <= nowMillis
+        ) {
+            return@synchronized null
+        }
+
+        AuthSessionSnapshot(
+            userId = session.user.id,
+            sessionGeneration = sessionGeneration,
+            configEpoch = configEpoch,
+            capturedAtUtc = nowMillis,
+            expiresAtUtc = session.expiresAtUtc,
+            token = session.token
+        )
+    }
+
+    internal fun isSnapshotCurrent(
+        snapshot: AuthSessionSnapshot,
+        nowMillis: Long
+    ): Boolean = synchronized(sessionLock) {
+        val session = currentSession ?: return@synchronized false
+        _state.value is AuthUiState.LoggedIn &&
+            sessionGeneration == snapshot.sessionGeneration &&
+            configEpoch == snapshot.configEpoch &&
+            session.user.id == snapshot.userId &&
+            session.expiresAtUtc > nowMillis &&
+            snapshot.expiresAtUtc == session.expiresAtUtc &&
+            snapshot.matchesToken(session.token)
+    }
+
     suspend fun login(
         api: ListenApi,
         email: String,
