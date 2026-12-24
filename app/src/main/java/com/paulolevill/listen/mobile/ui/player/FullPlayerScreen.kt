@@ -5,6 +5,7 @@ import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -23,6 +25,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -44,7 +48,7 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.SpeakerGroup
-import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,6 +56,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -70,6 +75,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,6 +87,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
 import coil3.compose.SubcomposeAsyncImage
+import com.paulolevill.listen.mobile.data.lyrics.LyricsUiState
+import com.paulolevill.listen.mobile.data.lyrics.findActiveLyricIndex
 import com.paulolevill.listen.mobile.playback.PlaybackController
 import com.paulolevill.listen.mobile.playback.PlaybackQueue
 import com.paulolevill.listen.mobile.playback.PlaybackQueueItem
@@ -89,6 +99,7 @@ import com.paulolevill.listen.mobile.playback.YouTubeEmbedPlaybackState
 import com.paulolevill.listen.mobile.playback.YouTubeEmbedPlaybackStatus
 import com.paulolevill.listen.mobile.playback.YouTubeEmbedTrack
 import kotlinx.coroutines.delay
+import kotlin.math.round
 
 private val PlayerBackground = Color(0xFF0B0B0C)
 private val PlayerSurface = Color(0xFF222226)
@@ -157,7 +168,9 @@ fun FullPlayerScreen(
     onSkipPrevious: () -> Unit = {},
     onSkipNext: () -> Unit = {},
     onTogglePlayPause: () -> Unit = {},
-    onSeek: (Long) -> Unit = {}
+    onSeek: (Long) -> Unit = {},
+    lyricsState: LyricsUiState = LyricsUiState.Idle,
+    onRetryLyrics: () -> Unit = {}
 ) {
     var showingQueue by remember { mutableStateOf(false) }
     val usesGlobalQueue = currentQueueItem != null || globalQueue.isNotEmpty()
@@ -267,6 +280,9 @@ fun FullPlayerScreen(
                 onPrevious = onSkipPrevious,
                 onNext = onSkipNext,
                 onEndYouTubeSession = onYouTubeEndSession,
+                lyricsState = lyricsState,
+                lyricsPositionMs = currentPosition,
+                onRetryLyrics = onRetryLyrics,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -354,6 +370,8 @@ fun FullPlayerScreen(
                 playbackState = playbackState,
                 errorMessage = errorMessage,
                 legacyErrorCode = controller?.playbackErrorCode?.value,
+                lyricsState = lyricsState,
+                onRetryLyrics = onRetryLyrics,
                 onSeek = { positionMs ->
                     if (usesGlobalQueue) onSeek(positionMs) else controller?.seekTo(positionMs)
                 },
@@ -447,6 +465,8 @@ private fun CoverPlayerContent(
     playbackState: Int,
     errorMessage: String?,
     legacyErrorCode: Int?,
+    lyricsState: LyricsUiState,
+    onRetryLyrics: () -> Unit,
     onSeek: (Long) -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
@@ -541,7 +561,11 @@ private fun CoverPlayerContent(
                     onEndYouTubeSession = {}
                 )
 
-                LyricsPreviewCard(
+                LyricsSection(
+                    state = lyricsState,
+                    positionMs = currentPosition,
+                    onRetry = onRetryLyrics,
+                    onSeekTo = onSeek,
                     modifier = Modifier.padding(top = 4.dp)
                 )
             }
@@ -841,51 +865,169 @@ private fun SecondaryActionsRow(
 }
 
 @Composable
-private fun LyricsPreviewCard(
+private fun LyricsSection(
+    state: LyricsUiState,
+    positionMs: Long,
+    onRetry: () -> Unit,
+    onSeekTo: ((Long) -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
-            .background(PlayerSurface)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Prévia da letra",
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
+        Text(
+            text = "Letra",
+            color = Color.White,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        when (state) {
+            LyricsUiState.Idle,
+            LyricsUiState.Unavailable -> Text(
+                text = "Letra indisponível para esta faixa",
+                color = PlayerMuted,
+                fontSize = 13.sp,
+                lineHeight = 18.sp
             )
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .background(PlayerBackground.copy(alpha = 0.45f)),
-                contentAlignment = Alignment.Center
+
+            LyricsUiState.Loading -> Row(
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    Icons.Outlined.Translate,
-                    contentDescription = "Traduzir letra",
-                    tint = Color.White,
-                    modifier = Modifier.size(16.dp)
+                CircularProgressIndicator(
+                    modifier = Modifier
+                        .size(14.dp)
+                        .semantics { contentDescription = "Carregando letras" },
+                    color = PlayerMuted,
+                    strokeWidth = 2.dp
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Carregando letras…",
+                    color = PlayerMuted,
+                    fontSize = 13.sp
+                )
+            }
+
+            is LyricsUiState.Error -> Column(
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = state.message,
+                    color = PlayerMuted,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
+                )
+                TextButton(
+                    onClick = onRetry,
+                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "Tentar novamente",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            is LyricsUiState.Loaded -> LyricsLoadedContent(
+                state = state,
+                positionMs = positionMs,
+                onSeekTo = onSeekTo
+            )
+        }
+    }
+}
+
+@Composable
+private fun LyricsLoadedContent(
+    state: LyricsUiState.Loaded,
+    positionMs: Long,
+    onSeekTo: ((Long) -> Unit)?
+) {
+    if (!state.synced) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            state.lines.forEach { line ->
+                Text(
+                    text = line.text,
+                    color = PlayerMuted,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { selected = false }
+                        .padding(vertical = 2.dp)
                 )
             }
         }
-        Text(
-            text = "Letra indisponível no momento",
-            color = PlayerMuted,
-            fontSize = 13.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp)
-        )
+        return
     }
+
+    val activeIndex = findActiveLyricIndex(state.lines, positionMs)
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        state.lines.forEachIndexed { index, line ->
+            key(index) {
+                SyncedLyricLine(
+                    text = line.text,
+                    isActive = index == activeIndex,
+                    seekPositionMs = lyricSeekPositionMs(line.timeSeconds),
+                    onSeekTo = onSeekTo
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SyncedLyricLine(
+    text: String,
+    isActive: Boolean,
+    seekPositionMs: Long?,
+    onSeekTo: ((Long) -> Unit)?
+) {
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    val onClick: (() -> Unit)? = if (seekPositionMs != null && onSeekTo != null) {
+        val positionMs = seekPositionMs
+        val seekTo = onSeekTo
+        { seekTo(positionMs) }
+    } else {
+        null
+    }
+
+    LaunchedEffect(isActive, text) {
+        if (isActive) {
+            bringIntoViewRequester.bringIntoView()
+        }
+    }
+
+    Text(
+        text = text,
+        color = if (isActive) Color.White else PlayerMuted,
+        fontSize = if (isActive) 15.sp else 14.sp,
+        lineHeight = if (isActive) 21.sp else 20.sp,
+        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+        modifier = Modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(bringIntoViewRequester)
+            .semantics { selected = isActive }
+            .then(
+                if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+            )
+            .padding(vertical = 4.dp)
+    )
+}
+
+internal fun lyricSeekPositionMs(timeSeconds: Double?): Long? {
+    if (timeSeconds == null || !timeSeconds.isFinite() || timeSeconds < 0.0) return null
+    return round(timeSeconds * 1000.0).toLong()
 }
 
 @Composable
@@ -1055,6 +1197,9 @@ private fun YouTubeEmbedPlayerContent(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onEndYouTubeSession: () -> Unit,
+    lyricsState: LyricsUiState,
+    lyricsPositionMs: Long,
+    onRetryLyrics: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val title = track?.title.orEmpty().ifBlank { "Faixa sem título" }
@@ -1191,7 +1336,11 @@ private fun YouTubeEmbedPlayerContent(
                 onEndYouTubeSession = onEndYouTubeSession
             )
 
-            LyricsPreviewCard(
+            LyricsSection(
+                state = lyricsState,
+                positionMs = lyricsPositionMs,
+                onRetry = onRetryLyrics,
+                onSeekTo = onSeekTo,
                 modifier = Modifier.padding(top = 4.dp)
             )
         }

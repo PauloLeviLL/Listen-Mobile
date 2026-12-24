@@ -27,6 +27,8 @@ import androidx.media3.common.Player
 import com.paulolevill.listen.mobile.R
 import com.paulolevill.listen.mobile.data.auth.AuthSession
 import com.paulolevill.listen.mobile.data.auth.AuthUiState
+import com.paulolevill.listen.mobile.data.lyrics.LyricsCoordinator
+import com.paulolevill.listen.mobile.data.lyrics.LyricsRequest
 import com.paulolevill.listen.mobile.data.playlist.Playlist
 import com.paulolevill.listen.mobile.data.playlist.PlaylistCoordinator
 import com.paulolevill.listen.mobile.data.playlist.PlaylistListUiState
@@ -38,12 +40,14 @@ import com.paulolevill.listen.mobile.data.playlist.RemotePlaylistRepository
 import com.paulolevill.listen.mobile.data.playlist.SharedPreferencesPlaylistCoverStore
 import com.paulolevill.listen.mobile.data.remote.ApiClient
 import com.paulolevill.listen.mobile.data.remote.PlaybackResolutionRepository
+import com.paulolevill.listen.mobile.data.remote.TrackLyricsRepository
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
 import com.paulolevill.listen.mobile.data.remote.toCatalogTrack
 import com.paulolevill.listen.mobile.playback.ActivePlaybackModality
 import com.paulolevill.listen.mobile.playback.CatalogPlaybackCoordinator
 import com.paulolevill.listen.mobile.playback.CatalogPlaybackResult
 import com.paulolevill.listen.mobile.playback.PlaybackController
+import com.paulolevill.listen.mobile.playback.PlaybackModality
 import com.paulolevill.listen.mobile.playback.PlaybackQueueItem
 import com.paulolevill.listen.mobile.playback.PlaybackSessionCoordinator
 import com.paulolevill.listen.mobile.playback.WebViewYouTubeEmbedPlaybackAdapter
@@ -134,6 +138,21 @@ fun PlayerScreen(
     val catalogPlaybackScope = rememberCoroutineScope()
     val catalogPlaybackCoordinator = remember {
         CatalogPlaybackCoordinator(PlaybackResolutionRepository()::resolvePlayback)
+    }
+
+    val lyricsScope = rememberCoroutineScope()
+    val lyricsCoordinator = remember(lyricsScope) {
+        LyricsCoordinator(
+            repository = TrackLyricsRepository(),
+            scope = lyricsScope
+        )
+    }
+    val lyricsState by lyricsCoordinator.state.collectAsState()
+
+    DisposableEffect(lyricsCoordinator) {
+        onDispose {
+            lyricsCoordinator.clear()
+        }
     }
 
     val context = LocalContext.current
@@ -274,6 +293,14 @@ fun PlayerScreen(
                 controllerState.value = null
                 connectionState.value = ConnectionState.Disconnected
             }
+
+            override fun onResume(owner: LifecycleOwner) {
+                playbackSessionCoordinator.onHostForeground()
+            }
+
+            override fun onStop(owner: LifecycleOwner) {
+                playbackSessionCoordinator.onHostBackground()
+            }
         }
 
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -308,6 +335,11 @@ fun PlayerScreen(
     }
 
     val activeQueueItem = sessionUiState.currentItem
+    PlayerLyricsSyncEffect(
+        coordinator = lyricsCoordinator,
+        currentItem = activeQueueItem,
+        sessionDurationMs = sessionUiState.durationMs
+    )
     val media3PlaybackState = controller?.playbackState?.value ?: Player.STATE_IDLE
     val media3IsPlaying = controller?.isPlaying?.value == true
     val media3ErrorCode = controller?.playbackErrorCode?.value
@@ -655,6 +687,8 @@ fun PlayerScreen(
                 globalPositionMs = sessionUiState.positionMs,
                 globalDurationMs = sessionUiState.durationMs,
                 errorMessage = sessionUiState.errorMessage,
+                lyricsState = lyricsState,
+                onRetryLyrics = { lyricsCoordinator.retry() },
                 onPlayAt = { index -> playbackSessionCoordinator.playAt(index) },
                 onSkipPrevious = { playbackSessionCoordinator.skipToPrevious() },
                 onSkipNext = { playbackSessionCoordinator.skipToNext() },
@@ -665,6 +699,54 @@ fun PlayerScreen(
         }
     }
 }
+
+@Composable
+internal fun PlayerLyricsSyncEffect(
+    coordinator: LyricsCoordinator,
+    currentItem: PlaybackQueueItem?,
+    sessionDurationMs: Long?
+) {
+    LaunchedEffect(
+        coordinator,
+        currentItem?.mediaId,
+        currentItem?.modality,
+        currentItem?.title,
+        currentItem?.artist
+    ) {
+        coordinator.syncWithQueueItem(currentItem, sessionDurationMs)
+    }
+}
+
+internal fun LyricsCoordinator.syncWithQueueItem(
+    currentItem: PlaybackQueueItem?,
+    sessionDurationMs: Long?
+) {
+    val request = currentItem?.let { lyricsRequestFor(it, sessionDurationMs) }
+    if (request == null) {
+        clear()
+    } else {
+        requestLyrics(request)
+    }
+}
+
+internal fun lyricsRequestFor(
+    item: PlaybackQueueItem,
+    sessionDurationMs: Long?
+): LyricsRequest? {
+    if (!isLyricsEligible(item.modality)) return null
+    return LyricsRequest(
+        mediaId = item.mediaId,
+        modality = item.modality,
+        title = item.title,
+        artist = item.artist,
+        durationMs = item.durationMs?.takeIf { it > 0L }
+            ?: sessionDurationMs?.takeIf { it > 0L }
+    )
+}
+
+internal fun isLyricsEligible(modality: PlaybackModality): Boolean =
+    modality == PlaybackModality.YOUTUBE_EMBED ||
+        modality == PlaybackModality.LICENSED_STREAM
 
 @Composable
 private fun <T> StateFlow<T>.collectWhileStarted(

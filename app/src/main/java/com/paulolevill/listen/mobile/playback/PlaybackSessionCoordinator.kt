@@ -191,6 +191,14 @@ class PlaybackSessionCoordinator(
 
     fun addToQueue(item: PlaybackQueueItem): Boolean = insert(queue.size, item)
 
+    fun onHostForeground() {
+        (mutableYouTubeAdapter.value as? WebViewYouTubeEmbedPlaybackAdapter)?.onHostForeground()
+    }
+
+    fun onHostBackground() {
+        (mutableYouTubeAdapter.value as? WebViewYouTubeEmbedPlaybackAdapter)?.onHostBackground()
+    }
+
     fun removeAt(index: Int): Boolean {
         cancelPendingCatalogSelection()
         val removal = queue.removeAt(index) ?: return false

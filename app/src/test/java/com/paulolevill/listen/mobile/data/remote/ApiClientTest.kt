@@ -206,6 +206,14 @@ class ApiClientTest {
             override suspend fun getMe(): com.paulolevill.listen.mobile.data.remote.dto.UserProfileResponse {
                 throw CancellationException("cancelled")
             }
+
+            override suspend fun getLyrics(
+                title: String,
+                artist: String,
+                durationSeconds: Int?
+            ): com.paulolevill.listen.mobile.data.remote.dto.TrackLyricsResponse {
+                throw CancellationException("cancelled")
+            }
         }
 
         try {

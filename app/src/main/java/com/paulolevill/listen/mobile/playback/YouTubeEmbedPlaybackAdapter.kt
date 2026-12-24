@@ -14,15 +14,15 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.annotation.MainThread
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.serializer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.serializer
 
-/** Real IFrame adapter. The host UI owns visibility and must place [view] in a >=200px viewport. */
+/** Real IFrame adapter. Supports background continuation without pausing when hidden. */
 class WebViewYouTubeEmbedPlaybackAdapter(context: Context) : YouTubeEmbedPlaybackAdapter {
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -36,10 +36,11 @@ class WebViewYouTubeEmbedPlaybackAdapter(context: Context) : YouTubeEmbedPlaybac
     private var released = false
     private var initializationStarted = false
     private var lastViewVisible = false
+    private var backgroundPlaybackEnabled = true
 
     override val state: StateFlow<YouTubeEmbedPlaybackState> = mutableState
 
-    /** Attach this same view from the future Compose host; do not construct another WebView. */
+    /** Attach this same view from the Compose host; do not construct another WebView. */
     val view: WebView
         get() = checkNotNull(webView) { "O adaptador do YouTube já foi liberado." }
 
@@ -107,6 +108,47 @@ class WebViewYouTubeEmbedPlaybackAdapter(context: Context) : YouTubeEmbedPlaybac
         }
     }
 
+    fun setBackgroundPlaybackEnabled(enabled: Boolean) {
+        backgroundPlaybackEnabled = enabled
+        if (enabled && !released) {
+            mainHandler.post {
+                webView?.onResume()
+                webView?.resumeTimers()
+                startBackgroundPolling()
+            }
+        }
+    }
+
+    fun onHostForeground() {
+        if (released) return
+        mainHandler.post {
+            val playerView = webView ?: return@post
+            playerView.onResume()
+            playerView.resumeTimers()
+            updatePolling()
+            if (backgroundPlaybackEnabled && mutableState.value.status == YouTubeEmbedPlaybackStatus.PLAYING) {
+                startBackgroundPolling()
+            }
+        }
+    }
+
+    fun onHostBackground() {
+        if (released) return
+        mainHandler.post {
+            val playerView = webView ?: return@post
+            // Mantém o WebView e os timers ativos para continuar tocando em segundo plano.
+            playerView.resumeTimers()
+            if (backgroundPlaybackEnabled &&
+                (mutableState.value.status == YouTubeEmbedPlaybackStatus.PLAYING ||
+                        mutableState.value.status == YouTubeEmbedPlaybackStatus.BUFFERING)
+            ) {
+                startBackgroundPolling()
+            } else {
+                stopPolling()
+            }
+        }
+    }
+
     override suspend fun initialize() {
         val shouldLoad = withContext(Dispatchers.Main.immediate) {
             if (released) return@withContext null
@@ -144,9 +186,9 @@ class WebViewYouTubeEmbedPlaybackAdapter(context: Context) : YouTubeEmbedPlaybac
         if (shouldLoad == null) return
         if (!shouldLoad && eventGate.canSendCommand()) return
 
-        when (val result = awaitYouTubeEmbedInitialization(mutableState, INITIALIZATION_TIMEOUT_MS)) {
+        when (awaitYouTubeEmbedInitialization(mutableState, INITIALIZATION_TIMEOUT_MS)) {
             YouTubeEmbedInitializationResult.Ready -> Unit
-            is YouTubeEmbedInitializationResult.Failed -> Unit // The typed error is already public in state.
+            is YouTubeEmbedInitializationResult.Failed -> Unit
             YouTubeEmbedInitializationResult.TimedOut -> withContext(Dispatchers.Main.immediate) {
                 if (!released && !eventGate.canSendCommand() &&
                     mutableState.value.status == YouTubeEmbedPlaybackStatus.INITIALIZING
@@ -181,8 +223,9 @@ class WebViewYouTubeEmbedPlaybackAdapter(context: Context) : YouTubeEmbedPlaybac
             )
             evaluate(
                 "window.ListenYouTube && window.ListenYouTube.loadTrack(" +
-                    "$generation,${quote(track.mediaId)},${quote(track.videoId)},${startPositionMs / 1_000.0});"
+                        "$generation,${quote(track.mediaId)},${quote(track.videoId)},${startPositionMs / 1_000.0});"
             )
+            startBackgroundPolling()
         }
     }
 
@@ -191,10 +234,13 @@ class WebViewYouTubeEmbedPlaybackAdapter(context: Context) : YouTubeEmbedPlaybac
         withContext(Dispatchers.Main.immediate) {
             val track = eventGate.track ?: return@withContext
             if (released || !eventGate.canSendCommand()) return@withContext
+            webView?.onResume()
+            webView?.resumeTimers()
             evaluate(
                 "window.ListenYouTube && window.ListenYouTube.play(" +
-                    "${eventGate.generation},${quote(track.mediaId)});"
+                        "${eventGate.generation},${quote(track.mediaId)});"
             )
+            startBackgroundPolling()
         }
     }
 
@@ -205,7 +251,7 @@ class WebViewYouTubeEmbedPlaybackAdapter(context: Context) : YouTubeEmbedPlaybac
             if (released || !eventGate.canSendCommand()) return@withContext
             evaluate(
                 "window.ListenYouTube && window.ListenYouTube.pause(" +
-                    "${eventGate.generation},${quote(track.mediaId)});"
+                        "${eventGate.generation},${quote(track.mediaId)});"
             )
         }
     }
@@ -218,7 +264,7 @@ class WebViewYouTubeEmbedPlaybackAdapter(context: Context) : YouTubeEmbedPlaybac
             if (released || !eventGate.canSendCommand()) return@withContext
             evaluate(
                 "window.ListenYouTube && window.ListenYouTube.seekTo(" +
-                    "${eventGate.generation},${quote(track.mediaId)},${positionMs / 1_000.0});"
+                        "${eventGate.generation},${quote(track.mediaId)},${positionMs / 1_000.0});"
             )
         }
     }
@@ -261,41 +307,36 @@ class WebViewYouTubeEmbedPlaybackAdapter(context: Context) : YouTubeEmbedPlaybac
     private fun updatePolling() {
         val playerView = webView ?: return
         val visible = pageLoaded && playerView.isAttachedToWindow &&
-            playerView.visibility == View.VISIBLE &&
-            playerView.windowVisibility == View.VISIBLE &&
-            playerView.width >= dp(playerView, MIN_VIEWPORT_DP) &&
-            playerView.height >= dp(playerView, MIN_VIEWPORT_DP)
-        if (visible == lastViewVisible) return
+                playerView.visibility == View.VISIBLE &&
+                playerView.windowVisibility == View.VISIBLE &&
+                playerView.width >= dp(playerView, MIN_VIEWPORT_DP) &&
+                playerView.height >= dp(playerView, MIN_VIEWPORT_DP)
         lastViewVisible = visible
-        if (visible) {
-            pollGeneration += 1L
-            pollSnapshot()
+        if (pageLoaded && (visible || backgroundPlaybackEnabled)) {
+            startBackgroundPolling()
         } else {
             stopPolling()
-            pauseWhenHidden()
         }
     }
 
-    private fun pauseWhenHidden() {
-        val track = eventGate.track ?: return
-        if (mutableState.value.status != YouTubeEmbedPlaybackStatus.PLAYING &&
-            mutableState.value.status != YouTubeEmbedPlaybackStatus.BUFFERING
-        ) return
-        val script = "window.ListenYouTube && window.ListenYouTube.pause(" +
-            "${eventGate.generation},${quote(track.mediaId)});"
-        webView?.evaluateJavascript(script, null)
+    private fun startBackgroundPolling() {
+        if (released || !pageLoaded) return
+        pollGeneration += 1L
+        mainHandler.removeCallbacks(pollRunnable)
+        pollSnapshot()
     }
 
     private fun pollSnapshot() {
         val playerView = webView ?: return
-        if (released || !pageLoaded || !isVisible(playerView) || pollInFlight) return
+        if (released || !pageLoaded || pollInFlight) return
+        if (!lastViewVisible && !backgroundPlaybackEnabled) return
         pollInFlight = true
         val generation = pollGeneration
         playerView.evaluateJavascript("window.ListenYouTube && window.ListenYouTube.snapshot();") { value ->
             pollInFlight = false
             if (released || generation != pollGeneration) return@evaluateJavascript
             if (!value.isNullOrBlank() && value != "null") processSnapshot(value)
-            if (!released && generation == pollGeneration && isVisible(playerView)) {
+            if (!released && generation == pollGeneration && (isVisible(playerView) || backgroundPlaybackEnabled)) {
                 mainHandler.postDelayed(pollRunnable, POLL_INTERVAL_MS)
             }
         }
@@ -422,8 +463,8 @@ class WebViewYouTubeEmbedPlaybackAdapter(context: Context) : YouTubeEmbedPlaybac
     }
 
     private fun isVisible(view: WebView): Boolean = view.isAttachedToWindow &&
-        view.visibility == View.VISIBLE && view.windowVisibility == View.VISIBLE &&
-        view.width >= dp(view, MIN_VIEWPORT_DP) && view.height >= dp(view, MIN_VIEWPORT_DP)
+            view.visibility == View.VISIBLE && view.windowVisibility == View.VISIBLE &&
+            view.width >= dp(view, MIN_VIEWPORT_DP) && view.height >= dp(view, MIN_VIEWPORT_DP)
 
     private fun dp(view: View, value: Int): Int = (value * view.resources.displayMetrics.density).toInt()
 

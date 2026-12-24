@@ -18,6 +18,7 @@ import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
 import com.paulolevill.listen.mobile.data.remote.dto.RegisterRequest
 import com.paulolevill.listen.mobile.data.remote.dto.ReorderPlaylistTracksRequest
 import com.paulolevill.listen.mobile.data.remote.dto.UpdatePlaylistRequest
+import com.paulolevill.listen.mobile.data.remote.dto.TrackLyricsResponse
 import com.paulolevill.listen.mobile.data.remote.dto.UserProfileResponse
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
 import retrofit2.http.Body
@@ -59,6 +60,13 @@ interface ListenApi {
 
     @GET("api/catalog/trending")
     suspend fun getTrending(): List<YouTubeCatalogTrack>
+
+    @GET("api/catalog/lyrics")
+    suspend fun getLyrics(
+        @Query("title") title: String,
+        @Query("artist") artist: String,
+        @Query("durationSeconds") durationSeconds: Int? = null
+    ): TrackLyricsResponse
 
     @POST("api/playback/resolve")
     suspend fun resolvePlayback(

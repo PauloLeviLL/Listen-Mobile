@@ -19,6 +19,7 @@ import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
 import com.paulolevill.listen.mobile.data.remote.dto.RegisterRequest
 import com.paulolevill.listen.mobile.data.remote.dto.ReorderPlaylistTracksRequest
 import com.paulolevill.listen.mobile.data.remote.dto.UpdatePlaylistRequest
+import com.paulolevill.listen.mobile.data.remote.dto.TrackLyricsResponse
 import com.paulolevill.listen.mobile.data.remote.dto.UserProfileResponse
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
 
@@ -84,6 +85,12 @@ internal class FakeListenApi(
     ): AlbumTracklistResponse = unsupported()
 
     override suspend fun getTrending(): List<YouTubeCatalogTrack> = unsupported()
+
+    override suspend fun getLyrics(
+        title: String,
+        artist: String,
+        durationSeconds: Int?
+    ): TrackLyricsResponse = unsupported()
 
     override suspend fun resolvePlayback(
         request: PlaybackResolveRequest

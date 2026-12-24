@@ -38,14 +38,14 @@ class FullPlayerPresentationTest {
     }
 
     @Test
-    fun preferredMainVideoUsesRecommendedSixteenByNineSize() {
+    fun preferredVideoUsesRecommendedSixteenByNineSize() {
         val sizing = calculateYouTubeMediaStageSizing(
             availableWidth = 480.dp,
             availableHeight = 800.dp
         )
 
-        assertEquals(480f, sizing.mainVideoWidth.value, 0.01f)
-        assertEquals(270f, sizing.mainVideoHeight.value, 0.01f)
+        assertEquals(480f, sizing.videoWidth.value, 0.01f)
+        assertEquals(270f, sizing.videoHeight.value, 0.01f)
     }
 
     @Test
@@ -55,52 +55,31 @@ class FullPlayerPresentationTest {
             availableHeight = 640.dp
         )
 
-        assertTrue(sizing.mainVideoWidth >= 200.dp)
-        assertTrue(sizing.mainVideoHeight >= 200.dp)
-        assertTrue(sizing.secondaryVideoWidth >= 200.dp)
-        assertTrue(sizing.secondaryVideoHeight >= 200.dp)
+        assertTrue(sizing.videoWidth >= 200.dp)
+        assertTrue(sizing.videoHeight >= 200.dp)
     }
 
     @Test
-    fun coverPresentationKeepsCoverMainAndVideoVisibleWithoutOverlap() {
+    fun largeViewportCapsCoverAndPreferredVideoWidth() {
         val sizing = calculateYouTubeMediaStageSizing(
-            availableWidth = 320.dp,
-            availableHeight = 640.dp
-        )
-        val placement = calculateYouTubeMediaStagePlacement(
-            presentation = PlayerMediaPresentation.COVER,
-            sizing = sizing
+            availableWidth = 800.dp,
+            availableHeight = 1200.dp
         )
 
-        assertTrue(placement.coverSize > sizing.secondaryVideoHeight)
-        assertTrue(placement.coverTop + placement.coverSize <= placement.videoTop)
-        assertEquals(
-            placement.videoTop + placement.videoHeight,
-            placement.totalHeight
-        )
-        assertTrue(placement.videoWidth >= 200.dp)
-        assertTrue(placement.videoHeight >= 200.dp)
+        assertEquals(440f, sizing.coverSize.value, 0.01f)
+        assertEquals(480f, sizing.videoWidth.value, 0.01f)
+        assertEquals(270f, sizing.videoHeight.value, 0.01f)
     }
 
     @Test
-    fun clipPresentationKeepsVideoMainAndCoverSecondaryWithoutOverlap() {
+    fun shortViewportKeepsCoverAndVideoAtMinimumDimensions() {
         val sizing = calculateYouTubeMediaStageSizing(
             availableWidth = 320.dp,
-            availableHeight = 640.dp
-        )
-        val placement = calculateYouTubeMediaStagePlacement(
-            presentation = PlayerMediaPresentation.CLIP,
-            sizing = sizing
+            availableHeight = 300.dp
         )
 
-        assertEquals(0.dp, placement.videoTop)
-        assertTrue(placement.videoTop + placement.videoHeight <= placement.coverTop)
-        assertEquals(
-            placement.coverTop + placement.coverSize,
-            placement.totalHeight
-        )
-        assertTrue(placement.videoWidth >= 200.dp)
-        assertTrue(placement.videoHeight >= 200.dp)
-        assertTrue(placement.coverSize < placement.videoHeight)
+        assertEquals(240f, sizing.coverSize.value, 0.01f)
+        assertEquals(320f, sizing.videoWidth.value, 0.01f)
+        assertEquals(200f, sizing.videoHeight.value, 0.01f)
     }
 }
