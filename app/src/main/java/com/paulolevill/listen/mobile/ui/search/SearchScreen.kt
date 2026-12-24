@@ -70,6 +70,7 @@ fun SearchScreen(
     onRemoveRecentSearch: (String) -> Unit,
     onArtistClick: (ArtistCardDto) -> Unit = {},
     onCatalogAlbumClick: (RecommendedAlbumResponse) -> Unit = {},
+    onTrackClick: (YouTubeCatalogTrack) -> Unit = {},
     query: String = "",
     onQueryChange: (String) -> Unit = {},
     lastSearchedQuery: String = "",
@@ -308,7 +309,8 @@ fun SearchScreen(
                         state = searchState,
                         onRetry = { retrySearch() },
                         onArtistClick = onArtistClick,
-                        onCatalogAlbumClick = onCatalogAlbumClick
+                        onCatalogAlbumClick = onCatalogAlbumClick,
+                        onTrackClick = onTrackClick
                     )
                 }
             }
@@ -324,7 +326,8 @@ private fun SearchResultsSection(
     state: CatalogSearchUiState,
     onRetry: () -> Unit,
     onArtistClick: (ArtistCardDto) -> Unit,
-    onCatalogAlbumClick: (RecommendedAlbumResponse) -> Unit
+    onCatalogAlbumClick: (RecommendedAlbumResponse) -> Unit,
+    onTrackClick: (YouTubeCatalogTrack) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
@@ -393,7 +396,7 @@ private fun SearchResultsSection(
                     if (data.tracks.isNotEmpty()) {
                         ResultSectionTitle("Músicas")
                         Spacer(modifier = Modifier.height(10.dp))
-                        data.tracks.forEach { track -> TrackResultRow(track) }
+                        data.tracks.forEach { track -> TrackResultRow(track, onClick = { onTrackClick(track) }) }
                         Spacer(modifier = Modifier.height(18.dp))
                     }
 
@@ -430,10 +433,11 @@ private fun ResultSectionTitle(title: String) {
 }
 
 @Composable
-private fun TrackResultRow(track: YouTubeCatalogTrack) {
+private fun TrackResultRow(track: YouTubeCatalogTrack, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClick = onClick)
             .padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

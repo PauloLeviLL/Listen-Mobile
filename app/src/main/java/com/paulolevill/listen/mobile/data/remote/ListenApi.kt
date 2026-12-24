@@ -11,6 +11,8 @@ import com.paulolevill.listen.mobile.data.remote.dto.LoginRequest
 import com.paulolevill.listen.mobile.data.remote.dto.PlaylistDetailResponse
 import com.paulolevill.listen.mobile.data.remote.dto.PlaylistSummaryResponse
 import com.paulolevill.listen.mobile.data.remote.dto.PlaylistTrackAddResponse
+import com.paulolevill.listen.mobile.data.remote.dto.PlaybackResolveRequest
+import com.paulolevill.listen.mobile.data.remote.dto.PlaybackResolutionResponse
 import com.paulolevill.listen.mobile.data.remote.dto.PublicPlaylistPageResponse
 import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
 import com.paulolevill.listen.mobile.data.remote.dto.RegisterRequest
@@ -57,6 +59,11 @@ interface ListenApi {
 
     @GET("api/catalog/trending")
     suspend fun getTrending(): List<YouTubeCatalogTrack>
+
+    @POST("api/playback/resolve")
+    suspend fun resolvePlayback(
+        @Body request: PlaybackResolveRequest
+    ): PlaybackResolutionResponse
 
     @GET("api/playlists")
     suspend fun getPlaylists(): List<PlaylistSummaryResponse>

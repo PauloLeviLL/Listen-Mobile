@@ -15,6 +15,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -35,7 +37,15 @@ import com.paulolevill.listen.mobile.data.playlist.PlaylistWriteResult
 import com.paulolevill.listen.mobile.data.playlist.RemotePlaylistRepository
 import com.paulolevill.listen.mobile.data.playlist.SharedPreferencesPlaylistCoverStore
 import com.paulolevill.listen.mobile.data.remote.ApiClient
+import com.paulolevill.listen.mobile.data.remote.PlaybackResolutionRepository
+import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
+import com.paulolevill.listen.mobile.data.remote.toCatalogTrack
+import com.paulolevill.listen.mobile.playback.ActivePlaybackModality
+import com.paulolevill.listen.mobile.playback.CatalogPlaybackCoordinator
+import com.paulolevill.listen.mobile.playback.CatalogPlaybackResult
 import com.paulolevill.listen.mobile.playback.PlaybackController
+import com.paulolevill.listen.mobile.playback.PlaybackSessionCoordinator
+import com.paulolevill.listen.mobile.playback.WebViewYouTubeEmbedPlaybackAdapter
 import com.paulolevill.listen.mobile.ui.album.AlbumSelectionState
 import com.paulolevill.listen.mobile.ui.artist.ArtistSelectionState
 import com.paulolevill.listen.mobile.ui.home.HomeScreen
@@ -120,6 +130,10 @@ fun PlayerScreen(
     val playlistListState by playlistCoordinator.listState.collectAsState()
     val playlistDetailState by playlistCoordinator.detailState.collectAsState()
     val playlistRetryScope = rememberCoroutineScope()
+    val catalogPlaybackScope = rememberCoroutineScope()
+    val catalogPlaybackCoordinator = remember {
+        CatalogPlaybackCoordinator(PlaybackResolutionRepository()::resolvePlayback)
+    }
 
     val context = LocalContext.current
 
@@ -127,6 +141,50 @@ fun PlayerScreen(
     // expirada: Toast, sem alterar o layout aprovado.
     fun showWriteError(message: String) {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
+
+    val playbackSessionCoordinator = remember(context) {
+        PlaybackSessionCoordinator(
+            catalogCoordinator = catalogPlaybackCoordinator,
+            scope = catalogPlaybackScope,
+            createYouTubeAdapter = { WebViewYouTubeEmbedPlaybackAdapter(context) },
+            enqueueAndPlayMedia3 = { item ->
+                val playbackController = controllerState.value
+                playbackController != null &&
+                    playbackController.isConnected.value &&
+                    playbackController.setQueue(listOf(item)) &&
+                    playbackController.playAt(0)
+            },
+            stopMedia3 = {
+                val playbackController = controllerState.value
+                if (playbackController != null && playbackController.isConnected.value) {
+                    playbackController.setQueue(emptyList())
+                }
+            },
+            onUnavailable = { reason ->
+                showWriteError(reason)
+            },
+            onFailure = { kind ->
+                val message = when (kind) {
+                    CatalogPlaybackResult.FailureKind.NETWORK -> "Sem conexão com a internet."
+                    CatalogPlaybackResult.FailureKind.TIMEOUT -> "A requisição demorou demais."
+                    CatalogPlaybackResult.FailureKind.SESSION_UNAVAILABLE ->
+                        "Sessão de reprodução indisponível."
+                    CatalogPlaybackResult.FailureKind.INVALID_TRACK,
+                    CatalogPlaybackResult.FailureKind.HTTP,
+                    CatalogPlaybackResult.FailureKind.INVALID_RESPONSE ->
+                        "Não foi possível iniciar esta faixa."
+                }
+                showWriteError(message)
+            }
+        )
+    }
+    val sessionUiState by playbackSessionCoordinator.uiState.collectAsState()
+    val youTubeAdapter by playbackSessionCoordinator.youTubeAdapter.collectAsState()
+    val youTubeState = youTubeAdapter?.state?.collectAsState()?.value
+
+    fun selectCatalogTrack(track: YouTubeCatalogTrack) {
+        playbackSessionCoordinator.selectCatalogTrack(track)
     }
 
     LaunchedEffect(playlistCoordinator, authState) {
@@ -192,6 +250,7 @@ fun PlayerScreen(
             }
 
             override fun onDestroy(owner: LifecycleOwner) {
+                playbackSessionCoordinator.release()
                 controllerState.value?.disconnect()
                 controllerState.value = null
                 connectionState.value = ConnectionState.Disconnected
@@ -202,6 +261,7 @@ fun PlayerScreen(
 
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+            playbackSessionCoordinator.release()
             controllerState.value?.disconnect()
             controllerState.value = null
             connectionState.value = ConnectionState.Disconnected
@@ -214,19 +274,8 @@ fun PlayerScreen(
         controller?.setVolume(defaultVolume)
     }
 
-    val currentTitle = controller?.currentTitle?.value ?: "Nenhuma música"
-    val currentArtist = controller?.currentArtist?.value ?: "Listen"
     val isPlaying = controller?.isPlaying?.value == true
     val isBuffering = controller?.playbackState?.value == Player.STATE_BUFFERING
-
-    val currentPosition = controller?.currentPosition?.value ?: 0L
-    val duration = controller?.duration?.value ?: 0L
-
-    val playerProgress = if (duration > 0L) {
-        (currentPosition.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
 
     LaunchedEffect(controller, isPlaying, isBuffering) {
         if (controller != null) {
@@ -262,6 +311,7 @@ fun PlayerScreen(
         )
     )
 
+    Box(modifier = modifier.fillMaxSize()) {
     HomeScreen(
         tracks = emptyList<RecommendedTrackUi>(),
         albums = emptyList<RecommendedAlbumUi>(),
@@ -304,11 +354,7 @@ fun PlayerScreen(
             }
         },
 
-        playerTitle = currentTitle,
-        playerArtist = currentArtist,
-        isPlaying = isPlaying,
-        playerCover = null,
-        playerProgress = playerProgress,
+        playbackController = controller,
 
         navigationItems = navigationItems,
         selectedNavigationItem = selectedNavigationItem.value,
@@ -333,7 +379,8 @@ fun PlayerScreen(
             selectedNavigationItem.value = "profile"
         },
 
-        onTrackClick = {},
+        onTrackClick = { track -> selectCatalogTrack(track.toCatalogTrack()) },
+        onCatalogTrackClick = { track -> selectCatalogTrack(track) },
         onAlbumClick = {},
 
         onQueueClick = {
@@ -343,15 +390,17 @@ fun PlayerScreen(
         },
 
         onPlayRecommendations = {
+            playbackSessionCoordinator.prepareForMedia3Playback()
             controller?.play()
         },
 
         onPlayPause = {
+            playbackSessionCoordinator.prepareForMedia3Playback()
             controller?.togglePlayPause()
         },
 
         onMiniPlayerClick = {
-            // A tela completa do player será implementada posteriormente.
+            playbackSessionCoordinator.openFullPlayer()
         },
 
         selectedPlaylist = selectedPlaylist.value,
@@ -501,9 +550,36 @@ fun PlayerScreen(
         migrationController = migrationController,
         migrationState = migrationState,
         localPlaylistAvailability = localPlaylistAvailability,
+        activeYouTubeTrack = sessionUiState.activeYouTubeTrack,
 
-        modifier = modifier
+        modifier = Modifier.fillMaxSize()
     )
+        val isYouTubeMode = sessionUiState.modality == ActivePlaybackModality.YOUTUBE_EMBED
+        if (sessionUiState.fullPlayerVisible && (controller != null || isYouTubeMode)) {
+            val webViewAdapter = youTubeAdapter as? WebViewYouTubeEmbedPlaybackAdapter
+            FullPlayerScreen(
+                controller = controller,
+                onClose = { playbackSessionCoordinator.closeFullPlayer() },
+                isYouTubeMode = isYouTubeMode,
+                youTubeTrack = sessionUiState.activeYouTubeTrack,
+                youTubeState = youTubeState,
+                youTubeView = webViewAdapter?.view,
+                onYouTubePlay = {
+                    catalogPlaybackScope.launch { youTubeAdapter?.play() }
+                },
+                onYouTubePause = {
+                    catalogPlaybackScope.launch { youTubeAdapter?.pause() }
+                },
+                onYouTubeSeekTo = { positionMs ->
+                    catalogPlaybackScope.launch { youTubeAdapter?.seekTo(positionMs) }
+                },
+                onYouTubeEndSession = {
+                    playbackSessionCoordinator.endYouTubeSession()
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
 }
 
 @Composable

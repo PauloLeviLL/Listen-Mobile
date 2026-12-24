@@ -147,6 +147,12 @@ class AlbumLoaderTest {
                 throw CancellationException("cancelled tracklist")
             }
 
+            override suspend fun resolvePlayback(
+                request: com.paulolevill.listen.mobile.data.remote.dto.PlaybackResolveRequest
+            ): com.paulolevill.listen.mobile.data.remote.dto.PlaybackResolutionResponse {
+                throw CancellationException("cancelled tracklist")
+            }
+
             override suspend fun getPlaylists(): List<com.paulolevill.listen.mobile.data.remote.dto.PlaylistSummaryResponse> {
                 throw CancellationException("cancelled tracklist")
             }

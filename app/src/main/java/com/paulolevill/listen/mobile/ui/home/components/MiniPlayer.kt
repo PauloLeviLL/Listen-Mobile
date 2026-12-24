@@ -1,7 +1,6 @@
 
 package com.paulolevill.listen.mobile.ui.home.components
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -23,26 +22,30 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.paulolevill.listen.mobile.R
+import coil3.compose.SubcomposeAsyncImage
+import com.paulolevill.listen.mobile.playback.PlaybackController
+import com.paulolevill.listen.mobile.playback.YouTubeEmbedTrack
 
 @Composable
 fun MiniPlayer(
-    title: String,
-    artist: String,
-    isPlaying: Boolean,
-    cover: Painter?,
-    progress: Float,
+    controller: PlaybackController,
     onPlayPause: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val title = controller.currentTitle.value.ifBlank { "Faixa sem título" }
+    val artist = controller.currentArtist.value
+    val artwork = controller.currentArtworkUri.value
+    val isPlaying = controller.isPlaying.value
+    val position = controller.currentPosition.value
+    val duration = controller.duration.value
+    val progress = if (duration > 0L) position.toFloat() / duration.toFloat() else 0f
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -67,12 +70,12 @@ fun MiniPlayer(
                     .background(Color(0xFF8B292B)),
                 contentAlignment = Alignment.Center
             ) {
-                if (cover != null) {
-                    Image(
-                        painter = cover,
+                if (!artwork.isNullOrBlank()) {
+                    SubcomposeAsyncImage(
+                        model = artwork,
                         contentDescription = "Capa de $title",
                         modifier = Modifier.size(38.dp),
-                        contentScale = ContentScale.Crop
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop
                     )
                 }
             }
@@ -139,6 +142,77 @@ fun MiniPlayer(
                     .height(2.dp)
                     .background(Color.White)
             )
+        }
+    }
+}
+
+@Composable
+fun YouTubeMiniPlayer(
+    track: YouTubeEmbedTrack,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val title = track.title.orEmpty().ifBlank { "Faixa sem título" }
+    val artist = track.artist.orEmpty()
+    val artwork = track.artworkUrl
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF6E1315))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    horizontal = 10.dp,
+                    vertical = 7.dp
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(Color(0xFF8B292B)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!artwork.isNullOrBlank()) {
+                    SubcomposeAsyncImage(
+                        model = artwork,
+                        contentDescription = "Capa de $title",
+                        modifier = Modifier.size(38.dp),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Text(
+                    text = artist.ifBlank { "YouTube" },
+                    color = Color(0xFFE5B8B9),
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

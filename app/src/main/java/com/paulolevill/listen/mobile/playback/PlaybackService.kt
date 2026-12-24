@@ -2,10 +2,7 @@ package com.paulolevill.listen.mobile.playback
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import androidx.media3.common.AudioAttributes
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
@@ -28,16 +25,14 @@ class PlaybackService : MediaSessionService() {
         exoPlayer.setAudioAttributes(AudioAttributes.DEFAULT, true)
         exoPlayer.setHandleAudioBecomingNoisy(true)
 
-        val mediaItem = MediaItem.Builder()
-            .setUri(Uri.parse("android.resource://$packageName/${R.raw.sample_audio}"))
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle("Áudio de teste")
-                    .setArtist("Listen")
-                    .build()
-            )
-            .build()
-        exoPlayer.setMediaItem(mediaItem)
+        val sample = PlaybackMediaItem(
+            mediaId = "listen-sample-audio",
+            modality = PlaybackModality.LOCAL,
+            sourceUri = "android.resource://$packageName/${R.raw.sample_audio}",
+            title = "Áudio de teste",
+            artist = "Listen"
+        )
+        exoPlayer.setMediaItem(sample.toMedia3Item())
         exoPlayer.prepare()
 
         mediaSession = MediaSession.Builder(this, exoPlayer).build()

@@ -15,7 +15,12 @@ data class RecommendedTrackUi(
     val id: String,
     val title: String,
     val artist: String,
-    val cover: Painter? = null
+    val cover: Painter? = null,
+    val provider: String? = null,
+    val externalId: String = id,
+    val album: String = "",
+    val durationSeconds: Int = 0,
+    val artworkUrl: String = ""
 )
 
 @Composable

@@ -210,6 +210,12 @@ class ArtistProfileLoaderTest {
                 throw CancellationException("cancelled profile")
             }
 
+            override suspend fun resolvePlayback(
+                request: com.paulolevill.listen.mobile.data.remote.dto.PlaybackResolveRequest
+            ): com.paulolevill.listen.mobile.data.remote.dto.PlaybackResolutionResponse {
+                throw CancellationException("cancelled profile")
+            }
+
             override suspend fun getPlaylists(): List<com.paulolevill.listen.mobile.data.remote.dto.PlaylistSummaryResponse> {
                 throw CancellationException("cancelled profile")
             }
@@ -300,6 +306,12 @@ class ArtistProfileLoaderTest {
                 throw CancellationException("cancelled discography")
             }
 
+            override suspend fun resolvePlayback(
+                request: com.paulolevill.listen.mobile.data.remote.dto.PlaybackResolveRequest
+            ): com.paulolevill.listen.mobile.data.remote.dto.PlaybackResolutionResponse {
+                throw CancellationException("cancelled discography")
+            }
+
             override suspend fun getPlaylists(): List<com.paulolevill.listen.mobile.data.remote.dto.PlaylistSummaryResponse> {
                 throw CancellationException("cancelled discography")
             }
@@ -387,6 +399,12 @@ class ArtistProfileLoaderTest {
             }
 
             override suspend fun getTrending(): List<com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack> {
+                throw CancellationException("cancelled discography")
+            }
+
+            override suspend fun resolvePlayback(
+                request: com.paulolevill.listen.mobile.data.remote.dto.PlaybackResolveRequest
+            ): com.paulolevill.listen.mobile.data.remote.dto.PlaybackResolutionResponse {
                 throw CancellationException("cancelled discography")
             }
 

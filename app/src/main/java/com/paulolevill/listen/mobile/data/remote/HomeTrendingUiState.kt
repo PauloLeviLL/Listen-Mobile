@@ -43,9 +43,24 @@ internal fun YouTubeCatalogTrack.toRecommendedTrackUi(): RecommendedTrackUi {
         id = externalId,
         title = title,
         artist = artist,
-        cover = null
+        cover = null,
+        provider = provider,
+        externalId = externalId,
+        album = album,
+        durationSeconds = durationSeconds,
+        artworkUrl = artworkUrl
     )
 }
+
+internal fun RecommendedTrackUi.toCatalogTrack(): YouTubeCatalogTrack = YouTubeCatalogTrack(
+    provider = provider.orEmpty(),
+    externalId = externalId,
+    title = title,
+    artist = artist,
+    album = album,
+    durationSeconds = durationSeconds,
+    artworkUrl = artworkUrl
+)
 
 internal fun List<YouTubeCatalogTrack>.toRecommendedTracksUi(): List<RecommendedTrackUi> {
     return map { it.toRecommendedTrackUi() }

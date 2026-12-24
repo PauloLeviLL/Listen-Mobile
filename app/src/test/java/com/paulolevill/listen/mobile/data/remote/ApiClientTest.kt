@@ -149,6 +149,12 @@ class ApiClientTest {
                 throw CancellationException("cancelled")
             }
 
+            override suspend fun resolvePlayback(
+                request: com.paulolevill.listen.mobile.data.remote.dto.PlaybackResolveRequest
+            ): com.paulolevill.listen.mobile.data.remote.dto.PlaybackResolutionResponse {
+                throw CancellationException("cancelled")
+            }
+
             override suspend fun getPlaylists(): List<com.paulolevill.listen.mobile.data.remote.dto.PlaylistSummaryResponse> {
                 throw CancellationException("cancelled")
             }

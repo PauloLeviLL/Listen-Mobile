@@ -48,7 +48,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -71,6 +70,7 @@ import com.paulolevill.listen.mobile.data.remote.HomeTrendingUiState
 import com.paulolevill.listen.mobile.data.remote.loadHomeTrendingUiState
 import com.paulolevill.listen.mobile.data.remote.dto.ArtistCardDto
 import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
+import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
 import com.paulolevill.listen.mobile.ui.album.AlbumScreen
 import com.paulolevill.listen.mobile.ui.artist.ArtistScreen
 import com.paulolevill.listen.mobile.ui.auth.AuthMode
@@ -80,6 +80,7 @@ import com.paulolevill.listen.mobile.ui.home.components.BottomNavigationItemUi
 import com.paulolevill.listen.mobile.ui.home.components.CategoryFilters
 import com.paulolevill.listen.mobile.ui.home.components.HomeHeader
 import com.paulolevill.listen.mobile.ui.home.components.MiniPlayer
+import com.paulolevill.listen.mobile.ui.home.components.YouTubeMiniPlayer
 import com.paulolevill.listen.mobile.ui.home.components.ProfileDrawer
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedAlbumUi
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedAlbumsSection
@@ -97,6 +98,8 @@ import com.paulolevill.listen.mobile.ui.theme.ListenOnSurface
 import com.paulolevill.listen.mobile.ui.theme.ListenOnSurfaceVariant
 import com.paulolevill.listen.mobile.ui.theme.ListenSurfaceHigh
 import com.paulolevill.listen.mobile.ui.theme.ListenSurfaceLow
+import com.paulolevill.listen.mobile.playback.PlaybackController
+import com.paulolevill.listen.mobile.playback.YouTubeEmbedTrack
 import kotlinx.coroutines.launch
 
 private val HomeCategories = listOf(
@@ -115,15 +118,12 @@ fun HomeScreen(
     albums: List<RecommendedAlbumUi>,
     playlists: List<Playlist>,
     onCreatePlaylist: (String) -> Unit,
-    playerTitle: String,
-    playerArtist: String,
-    isPlaying: Boolean,
-    playerCover: Painter?,
-    playerProgress: Float,
+    playbackController: PlaybackController?,
     navigationItems: List<BottomNavigationItemUi>,
     selectedNavigationItem: String,
     onNavigationItemSelected: (String) -> Unit,
     onTrackClick: (RecommendedTrackUi) -> Unit,
+    onCatalogTrackClick: (YouTubeCatalogTrack) -> Unit = {},
     onAlbumClick: (RecommendedAlbumUi) -> Unit,
     onQueueClick: () -> Unit,
     onPlayRecommendations: () -> Unit,
@@ -169,7 +169,8 @@ fun HomeScreen(
     authState: AuthUiState = AuthSession.state.value,
     migrationController: PlaylistMigrationController? = null,
     migrationState: PlaylistMigrationUiState = PlaylistMigrationUiState.AwaitingAuthentication,
-    localPlaylistAvailability: LocalPlaylistAvailability = LocalPlaylistAvailability.Checking
+    localPlaylistAvailability: LocalPlaylistAvailability = LocalPlaylistAvailability.Checking,
+    activeYouTubeTrack: YouTubeEmbedTrack? = null
 ) {
     var selectedCategory by remember {
         mutableStateOf("Tudo")
@@ -400,6 +401,7 @@ fun HomeScreen(
                                         },
                                         onArtistClick = onArtistClick,
                                         onCatalogAlbumClick = onCatalogAlbumClick,
+                                        onTrackClick = onCatalogTrackClick,
                                         query = searchQuery,
                                         onQueryChange = { searchQuery = it },
                                         lastSearchedQuery = lastSearchedQuery,
@@ -670,15 +672,22 @@ fun HomeScreen(
                                     }
                                 }
                             } else {
-                                MiniPlayer(
-                                    title = playerTitle,
-                                    artist = playerArtist,
-                                    isPlaying = isPlaying,
-                                    cover = playerCover,
-                                    progress = playerProgress,
-                                    onPlayPause = onPlayPause,
-                                    onClick = onMiniPlayerClick
-                                )
+                                val currentController = playbackController
+                                if (activeYouTubeTrack != null) {
+                                    YouTubeMiniPlayer(
+                                        track = activeYouTubeTrack,
+                                        onClick = onMiniPlayerClick
+                                    )
+                                } else if (currentController != null &&
+                                    currentController.queueItemCount.intValue > 0 &&
+                                    currentController.currentQueueIndex.intValue >= 0
+                                ) {
+                                    MiniPlayer(
+                                        controller = currentController,
+                                        onPlayPause = onPlayPause,
+                                        onClick = onMiniPlayerClick
+                                    )
+                                }
                             }
                         }
 

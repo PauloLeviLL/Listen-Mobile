@@ -38,7 +38,7 @@ class HomeTrendingStateTest {
     }
 
     @Test
-    fun toRecommendedTrackUi_ignoresStreamUrlAndArtworkUrl() {
+    fun toRecommendedTrackUi_preservesIdentityAndMetadataWithoutUsingStreamUrl() {
         val ui = track(
             streamUrl = "https://host/stream/secret",
             artworkUrl = "https://img/secret.jpg"
@@ -46,7 +46,17 @@ class HomeTrendingStateTest {
 
         assertNull(ui.cover)
         assertEquals("t1", ui.id)
+        assertEquals("youtube", ui.provider)
+        assertEquals("t1", ui.externalId)
         assertEquals("Song A", ui.title)
+        assertEquals("https://img/secret.jpg", ui.artworkUrl)
+
+        val catalogTrack = ui.toCatalogTrack()
+        assertEquals("youtube", catalogTrack.provider)
+        assertEquals("t1", catalogTrack.externalId)
+        assertEquals("Song A", catalogTrack.title)
+        assertEquals(200, catalogTrack.durationSeconds)
+        assertEquals("", catalogTrack.streamUrl)
     }
 
     @Test
