@@ -70,10 +70,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -152,6 +155,8 @@ fun FullPlayerScreen(
     youTubeTrack: YouTubeEmbedTrack? = null,
     youTubeState: YouTubeEmbedPlaybackState? = null,
     youTubeView: WebView? = null,
+    onYouTubeClipModeChanged: (Boolean) -> Unit = {},
+    onYouTubeClipBoundsChanged: (Rect?) -> Unit = {},
     onYouTubePlay: () -> Unit = {},
     onYouTubePause: () -> Unit = {},
     onYouTubeSeekTo: (Long) -> Unit = {},
@@ -274,6 +279,8 @@ fun FullPlayerScreen(
                 artwork = youTubeArtwork,
                 state = youTubeState ?: YouTubeEmbedPlaybackState(track = youTubeTrack),
                 youTubeView = youTubeView,
+                onPresentationChanged = onYouTubeClipModeChanged,
+                onClipBoundsChanged = onYouTubeClipBoundsChanged,
                 onPlay = onYouTubePlay,
                 onPause = onYouTubePause,
                 onSeekTo = onYouTubeSeekTo,
@@ -1113,9 +1120,21 @@ private fun YouTubeMediaStage(
     title: String,
     youTubeView: WebView?,
     sizing: YouTubeMediaStageSizing,
+    onClipBoundsChanged: (Rect?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isClip = presentation == PlayerMediaPresentation.CLIP
+    var videoBounds by remember { mutableStateOf<Rect?>(null) }
+
+    LaunchedEffect(isClip, videoBounds) {
+        onClipBoundsChanged(
+            if (isClip) {
+                videoBounds?.takeIf { it.width > 0f && it.height > 0f }
+            } else {
+                null
+            }
+        )
+    }
 
     Box(
         modifier = modifier
@@ -1138,6 +1157,7 @@ private fun YouTubeMediaStage(
             width = sizing.videoWidth,
             height = sizing.videoHeight,
             isVisible = isClip,
+            onBoundsChanged = { videoBounds = it },
             modifier = Modifier.graphicsLayer {
                 alpha = if (isClip) 1f else 0f
                 translationX = if (isClip) 0f else 10_000f
@@ -1152,13 +1172,17 @@ private fun PlayerVideoViewport(
     width: Dp,
     height: Dp,
     isVisible: Boolean,
+    onBoundsChanged: (Rect) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Box(
         modifier = modifier
             .size(width, height)
             .clip(RoundedCornerShape(12.dp))
-            .background(Color.Black),
+            .background(Color.Black)
+            .onGloballyPositioned { coordinates ->
+                onBoundsChanged(coordinates.boundsInRoot())
+            },
         contentAlignment = Alignment.Center
     ) {
         if (youTubeView != null) {
@@ -1200,6 +1224,8 @@ private fun YouTubeEmbedPlayerContent(
     lyricsState: LyricsUiState,
     lyricsPositionMs: Long,
     onRetryLyrics: () -> Unit,
+    onPresentationChanged: (Boolean) -> Unit = {},
+    onClipBoundsChanged: (Rect?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val title = track?.title.orEmpty().ifBlank { "Faixa sem título" }
@@ -1234,6 +1260,7 @@ private fun YouTubeEmbedPlayerContent(
     var shuffleEnabled by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(presentation) {
+        onPresentationChanged(presentation == PlayerMediaPresentation.CLIP)
         if (resumeAfterPresentationSwitch && isPlaying) {
             delay(180L)
             youTubeView?.onResume()
@@ -1281,6 +1308,7 @@ private fun YouTubeEmbedPlayerContent(
                 title = title,
                 youTubeView = youTubeView,
                 sizing = sizing,
+                onClipBoundsChanged = onClipBoundsChanged,
                 modifier = Modifier.fillMaxWidth()
             )
 

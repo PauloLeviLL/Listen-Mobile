@@ -2,23 +2,45 @@
 package com.paulolevill.listen.mobile.ui.player
 
 import android.content.Context
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -62,6 +84,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @Composable
 fun PlayerScreen(
@@ -235,6 +258,18 @@ fun PlayerScreen(
     val sessionUiState by playbackSessionCoordinator.uiState.collectAsState()
     val youTubeAdapter by playbackSessionCoordinator.youTubeAdapter.collectAsState()
     val youTubeState = youTubeAdapter?.state?.collectAsState()?.value
+    val youTubeClipMode = remember { mutableStateOf(false) }
+    val youTubeClipBounds = remember { mutableStateOf<Rect?>(null) }
+    val playerRootOrigin = remember { mutableStateOf(Offset.Zero) }
+    val isYouTubeMode = sessionUiState.modality == ActivePlaybackModality.YOUTUBE_EMBED
+    val youTubeView = (youTubeAdapter as? WebViewYouTubeEmbedPlaybackAdapter)?.view
+
+    LaunchedEffect(sessionUiState.fullPlayerVisible, isYouTubeMode) {
+        if (!sessionUiState.fullPlayerVisible || !isYouTubeMode) {
+            youTubeClipMode.value = false
+            youTubeClipBounds.value = null
+        }
+    }
 
     fun selectCatalogTrack(track: YouTubeCatalogTrack) {
         playbackSessionCoordinator.selectCatalogTrack(track)
@@ -421,7 +456,13 @@ fun PlayerScreen(
         )
     )
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coordinates ->
+                playerRootOrigin.value = coordinates.positionInRoot()
+            }
+    ) {
     HomeScreen(
         tracks = emptyList<RecommendedTrackUi>(),
         albums = emptyList<RecommendedAlbumUi>(),
@@ -672,16 +713,20 @@ fun PlayerScreen(
 
         modifier = Modifier.fillMaxSize()
     )
-        val isYouTubeMode = sessionUiState.modality == ActivePlaybackModality.YOUTUBE_EMBED
-        if (sessionUiState.fullPlayerVisible && (controller != null || isYouTubeMode)) {
-            val webViewAdapter = youTubeAdapter as? WebViewYouTubeEmbedPlaybackAdapter
+        val fullPlayerYouTubeOpen = sessionUiState.fullPlayerVisible &&
+            (controller != null || isYouTubeMode)
+        if (fullPlayerYouTubeOpen) {
             FullPlayerScreen(
                 controller = controller,
                 onClose = { playbackSessionCoordinator.closeFullPlayer() },
                 isYouTubeMode = isYouTubeMode,
                 youTubeTrack = sessionUiState.activeYouTubeTrack,
                 youTubeState = youTubeState,
-                youTubeView = webViewAdapter?.view,
+                // O host persistente da WebView fica montado neste Box raiz; o FullPlayer
+                // apenas informa o modo Clipe e a área 16:9 onde o slot deve aparecer.
+                youTubeView = null,
+                onYouTubeClipModeChanged = { isClip -> youTubeClipMode.value = isClip },
+                onYouTubeClipBoundsChanged = { bounds -> youTubeClipBounds.value = bounds },
                 onYouTubePlay = {
                     playbackSessionCoordinator.play()
                 },
@@ -709,6 +754,81 @@ fun PlayerScreen(
                 onSkipNext = { playbackSessionCoordinator.skipToNext() },
                 onTogglePlayPause = { playbackSessionCoordinator.togglePlayPause() },
                 onSeek = { positionMs -> playbackSessionCoordinator.seekTo(positionMs) },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        if (youTubeView != null) {
+            val rootOrigin = playerRootOrigin.value
+            val visibleClipBounds = youTubeClipBounds.value?.takeIf {
+                sessionUiState.fullPlayerVisible &&
+                    isYouTubeMode &&
+                    youTubeClipMode.value
+            }?.let { bounds ->
+                Rect(
+                    left = bounds.left - rootOrigin.x,
+                    top = bounds.top - rootOrigin.y,
+                    right = bounds.right - rootOrigin.x,
+                    bottom = bounds.bottom - rootOrigin.y
+                )
+            }
+            PersistentYouTubeEmbedHost(
+                youTubeView = youTubeView,
+                clipBounds = visibleClipBounds,
+                modifier = Modifier.align(Alignment.TopStart)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PersistentYouTubeEmbedHost(
+    youTubeView: WebView,
+    clipBounds: Rect?,
+    modifier: Modifier = Modifier
+) {
+    val density = LocalDensity.current
+    val visibleBounds = clipBounds?.takeIf { it.width > 0f && it.height > 0f }
+    val isClipVisible = visibleBounds != null
+    val slotModifier = if (visibleBounds != null) {
+        Modifier
+            .offset {
+                IntOffset(
+                    x = visibleBounds.left.roundToInt(),
+                    y = visibleBounds.top.roundToInt()
+                )
+            }
+            .size(
+                width = with(density) { visibleBounds.width.toDp() },
+                height = with(density) { visibleBounds.height.toDp() }
+            )
+    } else {
+        // Mantém o viewport mínimo mesmo com o Full Player fechado ou em Capa.
+        Modifier.size(200.dp, 200.dp)
+    }
+    Box(
+        modifier = modifier
+            .then(slotModifier)
+            .zIndex(if (isClipVisible) 1f else -1f)
+            .graphicsLayer {
+                alpha = if (isClipVisible) 1f else 0f
+                translationX = if (isClipVisible) 0f else -10_000f
+            }
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.Black)
+    ) {
+        key(youTubeView) {
+            AndroidView(
+                factory = {
+                    (youTubeView.parent as? ViewGroup)?.removeView(youTubeView)
+                    youTubeView
+                },
+                update = { webView ->
+                    webView.onResume()
+                    webView.resumeTimers()
+                    webView.visibility = View.VISIBLE
+                    webView.requestLayout()
+                },
                 modifier = Modifier.fillMaxSize()
             )
         }
