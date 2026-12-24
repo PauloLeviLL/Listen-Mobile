@@ -1,9 +1,12 @@
 package com.paulolevill.listen.mobile.ui.player
 
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,48 +14,70 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material.icons.outlined.SpeakerGroup
+import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import coil3.compose.SubcomposeAsyncImage
 import com.paulolevill.listen.mobile.playback.PlaybackController
 import com.paulolevill.listen.mobile.playback.PlaybackQueue
@@ -63,10 +88,49 @@ import com.paulolevill.listen.mobile.playback.YouTubeEmbedPlaybackErrorKind
 import com.paulolevill.listen.mobile.playback.YouTubeEmbedPlaybackState
 import com.paulolevill.listen.mobile.playback.YouTubeEmbedPlaybackStatus
 import com.paulolevill.listen.mobile.playback.YouTubeEmbedTrack
+import kotlinx.coroutines.delay
 
-private val PlayerBackground = Color(0xFF141416)
+private val PlayerBackground = Color(0xFF0B0B0C)
 private val PlayerSurface = Color(0xFF222226)
 private val PlayerMuted = Color(0xFFA1A1AA)
+private val PlayerTrackInactive = Color(0x38FFFFFF)
+
+private val YouTubeMinViewport = 200.dp
+private val YouTubePreferredWidth = 480.dp
+private val CoverMaxSize = 440.dp
+private val CoverMinSize = 240.dp
+
+internal enum class PlayerMediaPresentation(val label: String) {
+    COVER("Capa"),
+    CLIP("Clipe")
+}
+
+internal fun initialMediaPresentation(): PlayerMediaPresentation =
+    PlayerMediaPresentation.COVER
+
+internal data class YouTubeMediaStageSizing(
+    val coverSize: Dp,
+    val videoWidth: Dp,
+    val videoHeight: Dp
+)
+
+internal fun calculateYouTubeMediaStageSizing(
+    availableWidth: Dp,
+    availableHeight: Dp
+): YouTubeMediaStageSizing {
+    val videoWidth = minOf(availableWidth, YouTubePreferredWidth)
+    val videoHeight = maxOf(videoWidth * 9f / 16f, YouTubeMinViewport)
+    val coverSize = minOf(
+        availableWidth,
+        CoverMaxSize,
+        (availableHeight * 0.62f).coerceAtLeast(CoverMinSize)
+    )
+    return YouTubeMediaStageSizing(
+        coverSize = coverSize,
+        videoWidth = videoWidth,
+        videoHeight = videoHeight
+    )
+}
 
 @Composable
 fun FullPlayerScreen(
@@ -126,11 +190,6 @@ fun FullPlayerScreen(
     } else {
         controller?.currentArtist?.value.orEmpty()
     }
-    val album = if (usesGlobalQueue) {
-        currentQueueItem?.album.orEmpty()
-    } else {
-        controller?.currentAlbum?.value.orEmpty()
-    }
     val artwork = if (usesGlobalQueue) {
         currentQueueItem?.artworkUri
     } else {
@@ -143,6 +202,37 @@ fun FullPlayerScreen(
     }
     val currentKey: Any? = if (usesGlobalQueue) currentQueueItem?.itemId else activeIndex
 
+    val youTubeActiveTrack = youTubeState?.track ?: youTubeTrack
+    val youTubeArtwork = resolveCoverArtworkUrl(currentQueueItem?.artworkUri)
+        ?: youTubeActiveTrack?.artworkUrl
+    val contextPrimary = when {
+        !isYouTubeMode && showingQueue -> "Fila de reprodução"
+        isYouTubeMode -> "Tocando do YouTube"
+        usesGlobalQueue -> "Tocando da playlist"
+        else -> "Tocando agora"
+    }
+    val contextSecondary = when {
+        !isYouTubeMode && showingQueue -> {
+            val count = if (usesGlobalQueue) globalQueue.size else controllerQueue.size
+            when {
+                count <= 0 -> null
+                count == 1 -> "1 faixa"
+                else -> "$count faixas"
+            }
+        }
+        isYouTubeMode -> youTubeActiveTrack?.album
+            ?.takeIf { it.isNotBlank() && it != title.ifBlank { "Faixa sem título" } }
+        usesGlobalQueue -> {
+            if (globalQueue.size > 1 && activeIndex in globalQueue.indices) {
+                currentQueueItem?.album?.takeIf { it.isNotBlank() }
+                    ?: "Faixa ${activeIndex + 1} de ${globalQueue.size}"
+            } else {
+                currentQueueItem?.album?.takeIf { it.isNotBlank() }
+            }
+        }
+        else -> controller?.currentAlbum?.value?.takeIf { it.isNotBlank() }
+    }
+
     BackHandler(enabled = true) {
         if (!isYouTubeMode && showingQueue) showingQueue = false else onClose()
     }
@@ -151,40 +241,24 @@ fun FullPlayerScreen(
         modifier = modifier
             .fillMaxSize()
             .background(PlayerBackground)
-            .padding(horizontal = 24.dp)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 20.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = {
+        FullPlayerTopBar(
+            contextPrimary = contextPrimary,
+            contextSecondary = contextSecondary,
+            onMinimize = {
                 if (!isYouTubeMode && showingQueue) showingQueue = false else onClose()
-            }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar", tint = Color.White)
+            },
+            onMoreClick = {
+                if (!isYouTubeMode) showingQueue = !showingQueue
             }
-            Text(
-                text = if (!isYouTubeMode && showingQueue) "Fila de reprodução" else "Tocando agora",
-                modifier = Modifier.weight(1f),
-                color = Color.White,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            if (isYouTubeMode) {
-                IconButton(onClick = onYouTubeEndSession) {
-                    Icon(Icons.Default.Close, contentDescription = "Encerrar sessão do YouTube", tint = Color.White)
-                }
-            } else {
-                IconButton(onClick = { showingQueue = !showingQueue }) {
-                    Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = "Abrir fila", tint = Color.White)
-                }
-            }
-        }
+        )
 
         if (isYouTubeMode) {
             YouTubeEmbedPlayerContent(
-                track = youTubeState?.track ?: youTubeTrack,
+                track = youTubeActiveTrack,
+                artwork = youTubeArtwork,
                 state = youTubeState ?: YouTubeEmbedPlaybackState(track = youTubeTrack),
                 youTubeView = youTubeView,
                 onPlay = onYouTubePlay,
@@ -192,14 +266,52 @@ fun FullPlayerScreen(
                 onSeekTo = onYouTubeSeekTo,
                 onPrevious = onSkipPrevious,
                 onNext = onSkipNext,
+                onEndYouTubeSession = onYouTubeEndSession,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
             )
         } else if (showingQueue) {
-            if (usesGlobalQueue) {
-                if (globalQueue.isEmpty()) {
-                    EmptyPlayerState("A fila está vazia")
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                if (usesGlobalQueue) {
+                    if (globalQueue.isEmpty()) {
+                        EmptyPlayerState(
+                            message = "A fila está vazia",
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            globalQueue.forEachIndexed { index, item ->
+                                key(item.itemId) {
+                                    QueueTrackRow(
+                                        title = item.title,
+                                        artist = item.artist,
+                                        selected = index == activeIndex,
+                                        onClick = { onPlayAt(index) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else if (controllerQueue.isEmpty()) {
+                    EmptyPlayerState(
+                        message = "A fila está vazia",
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
                 } else {
                     Column(
                         modifier = Modifier
@@ -208,201 +320,520 @@ fun FullPlayerScreen(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        globalQueue.forEachIndexed { index, item ->
-                            key(item.itemId) {
+                        controllerQueue.forEachIndexed { index, item ->
+                            key(item.mediaId + index) {
                                 QueueTrackRow(
-                                    title = item.title,
-                                    artist = item.artist,
+                                    title = item.mediaMetadata.title?.toString(),
+                                    artist = item.mediaMetadata.artist?.toString(),
                                     selected = index == activeIndex,
-                                    onClick = { onPlayAt(index) }
+                                    onClick = { controller?.playAt(index) }
                                 )
                             }
                         }
                     }
                 }
-            } else if (controllerQueue.isEmpty()) {
-                EmptyPlayerState("A fila está vazia")
-            } else {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    controllerQueue.forEachIndexed { index, item ->
-                        key(item.mediaId + index) {
-                            QueueTrackRow(
-                                title = item.mediaMetadata.title?.toString(),
-                                artist = item.mediaMetadata.artist?.toString(),
-                                selected = index == activeIndex,
-                                onClick = { controller?.playAt(index) }
-                            )
-                        }
-                    }
-                }
+                SecondaryActionsRow(
+                    isYouTubeMode = false,
+                    onQueueClick = { showingQueue = !showingQueue },
+                    onEndYouTubeSession = {}
+                )
             }
         } else if (!hasCurrentItem) {
             EmptyPlayerState("Nenhuma faixa selecionada")
         } else {
-            Column(
+            CoverPlayerContent(
+                currentKey = currentKey,
+                title = title,
+                artist = artist,
+                artwork = artwork,
+                currentPosition = currentPosition,
+                duration = duration,
+                isPlaying = isPlaying,
+                usesGlobalQueue = usesGlobalQueue,
+                playbackStatus = playbackStatus,
+                playbackState = playbackState,
+                errorMessage = errorMessage,
+                legacyErrorCode = controller?.playbackErrorCode?.value,
+                onSeek = { positionMs ->
+                    if (usesGlobalQueue) onSeek(positionMs) else controller?.seekTo(positionMs)
+                },
+                onPrevious = {
+                    if (usesGlobalQueue) onSkipPrevious() else controller?.skipToPrevious()
+                },
+                onNext = {
+                    if (usesGlobalQueue) onSkipNext() else controller?.skipToNext()
+                },
+                onTogglePlayPause = {
+                    if (usesGlobalQueue) onTogglePlayPause() else controller?.togglePlayPause()
+                },
+                onToggleQueue = { showingQueue = !showingQueue },
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(1f)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(PlayerSurface),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (!artwork.isNullOrBlank()) {
-                        SubcomposeAsyncImage(
-                            model = artwork,
-                            contentDescription = "Capa de $title",
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop,
-                            loading = { ArtworkFallback() },
-                            error = { ArtworkFallback() }
-                        )
-                    } else {
-                        ArtworkFallback()
-                    }
-                }
+            )
+        }
+    }
+}
 
-                Spacer(Modifier.height(28.dp))
+@Composable
+private fun FullPlayerTopBar(
+    contextPrimary: String,
+    contextSecondary: String?,
+    onMinimize: () -> Unit,
+    onMoreClick: () -> Unit = {}
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(64.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onMinimize) {
+            Icon(
+                Icons.Default.KeyboardArrowDown,
+                contentDescription = "Minimizar",
+                tint = Color.White,
+                modifier = Modifier.size(28.dp)
+            )
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = contextPrimary,
+                color = PlayerMuted,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+            if (!contextSecondary.isNullOrBlank()) {
                 Text(
-                    text = title.ifBlank { "Faixa sem título" },
+                    text = contextSecondary,
                     color = Color.White,
-                    fontSize = 22.sp,
-                    lineHeight = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
+                    textAlign = TextAlign.Center
                 )
-                if (artist.isNotBlank()) {
-                    Text(
-                        text = artist,
-                        color = PlayerMuted,
-                        fontSize = 15.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 5.dp)
-                    )
-                }
-                if (album.isNotBlank()) {
-                    Text(
-                        text = album,
-                        color = PlayerMuted.copy(alpha = 0.8f),
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 3.dp)
-                    )
-                }
+            }
+        }
+        IconButton(onClick = onMoreClick) {
+            Icon(
+                Icons.Default.MoreVert,
+                contentDescription = "Mais opções",
+                tint = Color.White,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+    }
+}
 
-                var sliderPosition by remember(currentKey) {
-                    mutableFloatStateOf(currentPosition.toFloat())
-                }
-                var isSeeking by remember(currentKey) { mutableStateOf(false) }
-                LaunchedEffect(currentKey, currentPosition, isSeeking) {
-                    if (!isSeeking) sliderPosition = currentPosition.toFloat()
-                }
-                Slider(
-                    value = sliderPosition.coerceIn(0f, duration.coerceAtLeast(1L).toFloat()),
+@Composable
+private fun CoverPlayerContent(
+    currentKey: Any?,
+    title: String,
+    artist: String,
+    artwork: String?,
+    currentPosition: Long,
+    duration: Long,
+    isPlaying: Boolean,
+    usesGlobalQueue: Boolean,
+    playbackStatus: PlaybackStatus,
+    playbackState: Int,
+    errorMessage: String?,
+    legacyErrorCode: Int?,
+    onSeek: (Long) -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onToggleQueue: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var sliderPosition by remember(currentKey) {
+        mutableFloatStateOf(currentPosition.toFloat())
+    }
+    var isSeeking by remember(currentKey) { mutableStateOf(false) }
+    var shuffleEnabled by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(currentKey, currentPosition, isSeeking) {
+        if (!isSeeking) sliderPosition = currentPosition.toFloat()
+    }
+    val seekEnabled = duration > 0L && currentPosition >= 0L
+    val displayTitle = title.ifBlank { "Faixa sem título" }
+
+    BoxWithConstraints(modifier = modifier) {
+        val coverSize = minOf(
+            maxWidth,
+            420.dp,
+            (maxHeight - 330.dp).coerceAtLeast(220.dp)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(top = 4.dp, bottom = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            CoverMediaStage(
+                artwork = artwork,
+                title = displayTitle,
+                size = coverSize
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 20.dp)
+            ) {
+                TrackMetadata(
+                    title = displayTitle,
+                    artist = artist,
+                    onDismissTrack = onNext,
+                    onAddTrack = onToggleQueue
+                )
+
+                PlaybackProgress(
+                    sliderPosition = sliderPosition,
+                    durationMs = duration,
+                    positionMs = currentPosition,
+                    enabled = seekEnabled,
                     onValueChange = {
                         isSeeking = true
                         sliderPosition = it
                     },
                     onValueChangeFinished = {
                         if (duration > 0L && currentPosition >= 0L) {
-                            if (usesGlobalQueue) {
-                                onSeek(sliderPosition.toLong())
-                            } else {
-                                controller?.seekTo(sliderPosition.toLong())
-                            }
+                            onSeek(sliderPosition.toLong())
                         }
                         isSeeking = false
                     },
-                    valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
-                    enabled = duration > 0L && currentPosition >= 0L,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 20.dp)
+                    modifier = Modifier.padding(top = 12.dp)
                 )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(formatPlaybackTime(currentPosition), color = PlayerMuted, fontSize = 12.sp)
-                    Text(formatPlaybackDuration(duration), color = PlayerMuted, fontSize = 12.sp)
-                }
 
-                Row(
+                TransportControls(
+                    isPlaying = isPlaying,
+                    playPauseEnabled = true,
+                    shuffleEnabled = shuffleEnabled,
+                    onToggleShuffle = { shuffleEnabled = !shuffleEnabled },
+                    onPrevious = onPrevious,
+                    onTogglePlayPause = onTogglePlayPause,
+                    onNext = onNext,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+
+                PlaybackStatusMessage(
+                    usesGlobalQueue = usesGlobalQueue,
+                    playbackStatus = playbackStatus,
+                    playbackState = playbackState,
+                    errorMessage = errorMessage,
+                    legacyErrorCode = legacyErrorCode,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+
+                SecondaryActionsRow(
+                    isYouTubeMode = false,
+                    onQueueClick = onToggleQueue,
+                    onEndYouTubeSession = {}
+                )
+
+                LyricsPreviewCard(
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+        }
+    }
+}
+
+internal fun resolveCoverArtworkUrl(artwork: String?): String? =
+    artwork?.trim()?.takeIf { it.isNotEmpty() }
+
+@Composable
+private fun CoverMediaStage(
+    artwork: String?,
+    title: String,
+    size: Dp,
+    modifier: Modifier = Modifier
+) {
+    val artworkModel = resolveCoverArtworkUrl(artwork)
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(12.dp))
+            .background(PlayerSurface),
+        contentAlignment = Alignment.Center
+    ) {
+        if (artworkModel != null) {
+            SubcomposeAsyncImage(
+                model = artworkModel,
+                contentDescription = "Capa de $title",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                loading = { ArtworkFallback() },
+                error = { ArtworkFallback() }
+            )
+        } else {
+            ArtworkFallback()
+        }
+    }
+}
+
+@Composable
+private fun TrackMetadata(
+    title: String,
+    artist: String,
+    modifier: Modifier = Modifier,
+    onDismissTrack: () -> Unit = {},
+    onAddTrack: () -> Unit = {}
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            horizontalAlignment = Alignment.Start
+        ) {
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Text(
+                    text = title,
+                    color = Color.White,
+                    fontSize = 22.sp,
+                    lineHeight = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
+                    modifier = Modifier.basicMarquee(initialDelayMillis = 1500)
+                )
+            }
+            if (artist.isNotBlank()) {
+                Text(
+                    text = artist,
+                    color = PlayerMuted,
+                    fontSize = 15.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 14.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = {
-                        if (usesGlobalQueue) onSkipPrevious() else controller?.skipToPrevious()
-                    }) {
-                        Icon(Icons.Default.SkipPrevious, "Faixa anterior", tint = Color.White, modifier = Modifier.size(34.dp))
-                    }
-                    IconButton(
-                        onClick = {
-                            if (usesGlobalQueue) onTogglePlayPause() else controller?.togglePlayPause()
-                        },
-                        modifier = Modifier
-                            .padding(horizontal = 24.dp)
-                            .size(64.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(Color(0xFF6E1315))
-                    ) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (isPlaying) "Pausar" else "Reproduzir",
-                            tint = Color.White,
-                            modifier = Modifier.size(36.dp)
-                        )
-                    }
-                    IconButton(onClick = {
-                        if (usesGlobalQueue) onSkipNext() else controller?.skipToNext()
-                    }) {
-                        Icon(Icons.Default.SkipNext, "Próxima faixa", tint = Color.White, modifier = Modifier.size(34.dp))
-                    }
+                        .padding(top = 2.dp)
+                )
+            }
+        }
+        IconButton(onClick = onDismissTrack) {
+            Icon(
+                Icons.Default.Close,
+                contentDescription = "Remover faixa da sessão",
+                tint = Color.White,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+        IconButton(onClick = onAddTrack) {
+            Icon(
+                Icons.Outlined.AddCircleOutline,
+                contentDescription = "Adicionar à biblioteca",
+                tint = Color.White,
+                modifier = Modifier.size(26.dp)
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlaybackProgress(
+    sliderPosition: Float,
+    durationMs: Long,
+    positionMs: Long,
+    enabled: Boolean,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val maxValue = durationMs.coerceAtLeast(1L).toFloat()
+    Slider(
+        value = if (durationMs > 0L) {
+            sliderPosition.coerceIn(0f, durationMs.toFloat())
+        } else {
+            0f
+        },
+        onValueChange = onValueChange,
+        onValueChangeFinished = onValueChangeFinished,
+        valueRange = 0f..maxValue,
+        enabled = enabled,
+        colors = SliderDefaults.colors(
+            thumbColor = Color.White,
+            activeTrackColor = Color.White,
+            inactiveTrackColor = PlayerTrackInactive,
+            disabledThumbColor = PlayerMuted,
+            disabledActiveTrackColor = PlayerMuted,
+            disabledInactiveTrackColor = PlayerTrackInactive
+        ),
+        thumb = {
+            Box(
+                modifier = Modifier
+                    .size(12.dp)
+                    .background(if (enabled) Color.White else PlayerMuted, CircleShape)
+            )
+        },
+        track = { sliderState ->
+            CompactSliderTrack(sliderState)
+        },
+        modifier = modifier.fillMaxWidth()
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(formatPlaybackTime(positionMs), color = PlayerMuted, fontSize = 12.sp)
+        Text(formatPlaybackDuration(durationMs), color = PlayerMuted, fontSize = 12.sp)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CompactSliderTrack(sliderState: SliderState) {
+    val fraction = sliderState.coercedValueAsFraction
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(3.dp)
+    ) {
+        val radius = CornerRadius(size.height / 2f, size.height / 2f)
+        drawRoundRect(
+            color = PlayerTrackInactive,
+            size = size,
+            cornerRadius = radius
+        )
+        if (fraction > 0f) {
+            drawRoundRect(
+                color = Color.White,
+                size = Size(size.width * fraction, size.height),
+                cornerRadius = radius
+            )
+        }
+    }
+}
+
+@Composable
+private fun TransportControls(
+    isPlaying: Boolean,
+    playPauseEnabled: Boolean,
+    shuffleEnabled: Boolean = false,
+    onToggleShuffle: () -> Unit = {},
+    onPrevious: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onToggleShuffle) {
+            Icon(
+                Icons.Default.Shuffle,
+                contentDescription = "Aleatório",
+                tint = if (shuffleEnabled) Color.White else PlayerMuted,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+        IconButton(onClick = onPrevious) {
+            Icon(
+                Icons.Default.SkipPrevious,
+                "Faixa anterior",
+                tint = Color.White,
+                modifier = Modifier.size(34.dp)
+            )
+        }
+        IconButton(
+            onClick = onTogglePlayPause,
+            enabled = playPauseEnabled,
+            modifier = Modifier
+                .size(72.dp)
+                .clip(RoundedCornerShape(50))
+                .background(if (playPauseEnabled) Color.White else PlayerSurface)
+        ) {
+            Icon(
+                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                contentDescription = if (isPlaying) "Pausar" else "Reproduzir",
+                tint = if (playPauseEnabled) PlayerBackground else PlayerMuted,
+                modifier = Modifier.size(34.dp)
+            )
+        }
+        IconButton(onClick = onNext) {
+            Icon(
+                Icons.Default.SkipNext,
+                "Próxima faixa",
+                tint = Color.White,
+                modifier = Modifier.size(34.dp)
+            )
+        }
+        IconButton(onClick = {}) {
+            Icon(
+                Icons.Default.Timer,
+                contentDescription = "Temporizador",
+                tint = Color.White,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SecondaryActionsRow(
+    isYouTubeMode: Boolean,
+    onQueueClick: () -> Unit,
+    onEndYouTubeSession: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        IconButton(onClick = {}) {
+            Icon(
+                Icons.Outlined.SpeakerGroup,
+                contentDescription = "Dispositivos",
+                tint = Color.White,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = {}) {
+                Icon(
+                    Icons.Default.Share,
+                    contentDescription = "Compartilhar",
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            if (isYouTubeMode) {
+                IconButton(onClick = onEndYouTubeSession) {
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "Encerrar sessão do YouTube",
+                        tint = Color.White
+                    )
                 }
-                if (usesGlobalQueue) {
-                    when (playbackStatus) {
-                        PlaybackStatus.LOADING,
-                        PlaybackStatus.BUFFERING ->
-                            Text("Carregando…", color = PlayerMuted, fontSize = 12.sp)
-                        PlaybackStatus.ERROR,
-                        PlaybackStatus.UNAVAILABLE ->
-                            Text(
-                                errorMessage?.ifBlank { "Não foi possível reproduzir esta faixa" }
-                                    ?: "Não foi possível reproduzir esta faixa",
-                                color = PlayerMuted,
-                                fontSize = 12.sp
-                            )
-                        PlaybackStatus.ENDED ->
-                            Text("Faixa concluída", color = PlayerMuted, fontSize = 12.sp)
-                        else -> Unit
-                    }
-                } else {
-                    when {
-                        playbackState == Player.STATE_BUFFERING -> Text("Carregando…", color = PlayerMuted, fontSize = 12.sp)
-                        controller?.playbackErrorCode?.value != null -> Text("Não foi possível reproduzir esta faixa", color = PlayerMuted, fontSize = 12.sp)
-                        playbackState == Player.STATE_ENDED -> Text("Faixa concluída", color = PlayerMuted, fontSize = 12.sp)
-                    }
+            } else {
+                IconButton(onClick = onQueueClick) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.QueueMusic,
+                        contentDescription = "Abrir fila",
+                        tint = Color.White
+                    )
                 }
             }
         }
@@ -410,8 +841,212 @@ fun FullPlayerScreen(
 }
 
 @Composable
+private fun LyricsPreviewCard(
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+            .background(PlayerSurface)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Prévia da letra",
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(PlayerBackground.copy(alpha = 0.45f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Outlined.Translate,
+                    contentDescription = "Traduzir letra",
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+        Text(
+            text = "Letra indisponível no momento",
+            color = PlayerMuted,
+            fontSize = 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 6.dp)
+        )
+    }
+}
+
+@Composable
+private fun PlaybackStatusMessage(
+    usesGlobalQueue: Boolean,
+    playbackStatus: PlaybackStatus,
+    playbackState: Int,
+    errorMessage: String?,
+    legacyErrorCode: Int?,
+    modifier: Modifier = Modifier
+) {
+    val message = if (usesGlobalQueue) {
+        when (playbackStatus) {
+            PlaybackStatus.LOADING,
+            PlaybackStatus.BUFFERING -> "Carregando…"
+            PlaybackStatus.ERROR,
+            PlaybackStatus.UNAVAILABLE ->
+                errorMessage?.ifBlank { "Não foi possível reproduzir esta faixa" }
+                    ?: "Não foi possível reproduzir esta faixa"
+            PlaybackStatus.ENDED -> "Faixa concluída"
+            else -> null
+        }
+    } else {
+        when {
+            playbackState == Player.STATE_BUFFERING -> "Carregando…"
+            legacyErrorCode != null -> "Não foi possível reproduzir esta faixa"
+            playbackState == Player.STATE_ENDED -> "Faixa concluída"
+            else -> null
+        }
+    }
+    if (message != null) {
+        Text(
+            text = message,
+            color = PlayerMuted,
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center,
+            modifier = modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+private fun MediaPresentationSelector(
+    selected: PlayerMediaPresentation,
+    onSelect: (PlayerMediaPresentation) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(PlayerSurface)
+            .padding(4.dp)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PlayerMediaPresentation.entries.forEach { option ->
+            val isSelected = option == selected
+            Text(
+                text = option.label,
+                color = if (isSelected) PlayerBackground else PlayerMuted,
+                fontSize = 13.sp,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (isSelected) Color.White else Color.Transparent)
+                    .selectable(
+                        selected = isSelected,
+                        role = Role.Tab,
+                        onClick = { onSelect(option) }
+                    )
+                    .padding(horizontal = 18.dp, vertical = 7.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun YouTubeMediaStage(
+    presentation: PlayerMediaPresentation,
+    artwork: String?,
+    title: String,
+    youTubeView: WebView?,
+    sizing: YouTubeMediaStageSizing,
+    modifier: Modifier = Modifier
+) {
+    val isClip = presentation == PlayerMediaPresentation.CLIP
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(if (isClip) sizing.videoHeight else sizing.coverSize),
+        contentAlignment = Alignment.Center
+    ) {
+        if (!isClip) {
+            CoverMediaStage(
+                artwork = artwork,
+                title = title,
+                size = sizing.coverSize
+            )
+        }
+
+        // Mantém o WebView com dimensões reais fora da área visível quando em Capa,
+        // evitando que o Chromium pause o iframe por viewport colapsado.
+        PlayerVideoViewport(
+            youTubeView = youTubeView,
+            width = sizing.videoWidth,
+            height = sizing.videoHeight,
+            isVisible = isClip,
+            modifier = Modifier.graphicsLayer {
+                alpha = if (isClip) 1f else 0f
+                translationX = if (isClip) 0f else 10_000f
+            }
+        )
+    }
+}
+
+@Composable
+private fun PlayerVideoViewport(
+    youTubeView: WebView?,
+    width: Dp,
+    height: Dp,
+    isVisible: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .size(width, height)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.Black),
+        contentAlignment = Alignment.Center
+    ) {
+        if (youTubeView != null) {
+            key(youTubeView) {
+                AndroidView(
+                    factory = {
+                        (youTubeView.parent as? ViewGroup)?.removeView(youTubeView)
+                        youTubeView
+                    },
+                    update = { webView ->
+                        webView.onResume()
+                        webView.resumeTimers()
+                        webView.visibility = View.VISIBLE
+                        if (!isVisible) {
+                            webView.requestLayout()
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        } else {
+            Box(Modifier.fillMaxSize())
+        }
+    }
+}
+
+@Composable
 private fun YouTubeEmbedPlayerContent(
     track: YouTubeEmbedTrack?,
+    artwork: String?,
     state: YouTubeEmbedPlaybackState,
     youTubeView: WebView?,
     onPlay: () -> Unit,
@@ -419,11 +1054,11 @@ private fun YouTubeEmbedPlayerContent(
     onSeekTo: (Long) -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
+    onEndYouTubeSession: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val title = track?.title.orEmpty().ifBlank { "Faixa sem título" }
     val artist = track?.artist.orEmpty()
-    val album = track?.album.orEmpty()
     val durationMs = state.durationMs?.takeIf { it > 0L } ?: 0L
     val positionMs = if (durationMs > 0L) {
         state.positionMs.coerceIn(0L, durationMs)
@@ -447,151 +1082,119 @@ private fun YouTubeEmbedPlayerContent(
         YouTubeEmbedPlaybackStatus.PROGRAMMATIC_PLAYBACK_BLOCKED
     )
 
-    Column(
-        modifier = modifier
-            .verticalScroll(rememberScrollState()),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minWidth = 200.dp, minHeight = 200.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color.Black),
-            contentAlignment = Alignment.Center
-        ) {
-            val targetHeight = (maxWidth * 9f / 16f).coerceAtLeast(200.dp)
-            if (youTubeView != null) {
-                key(youTubeView) {
-                    AndroidView(
-                        factory = {
-                            (youTubeView.parent as? ViewGroup)?.removeView(youTubeView)
-                            youTubeView
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(targetHeight)
-                    )
-                }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(targetHeight)
-                )
-            }
-        }
+    var presentation by rememberSaveable {
+        mutableStateOf(initialMediaPresentation())
+    }
+    var resumeAfterPresentationSwitch by remember { mutableStateOf(false) }
+    var shuffleEnabled by rememberSaveable { mutableStateOf(false) }
 
-        Spacer(Modifier.height(24.dp))
-        Text(
-            text = title,
-            color = Color.White,
-            fontSize = 22.sp,
-            lineHeight = 28.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth()
+    LaunchedEffect(presentation) {
+        if (resumeAfterPresentationSwitch && isPlaying) {
+            delay(180L)
+            youTubeView?.onResume()
+            youTubeView?.resumeTimers()
+            onPlay()
+        }
+        resumeAfterPresentationSwitch = false
+    }
+
+    var sliderPosition by remember(track?.mediaId) {
+        mutableFloatStateOf(positionMs.toFloat())
+    }
+    var isSeeking by remember(track?.mediaId) { mutableStateOf(false) }
+    LaunchedEffect(track?.mediaId, positionMs, isSeeking) {
+        if (!isSeeking) sliderPosition = positionMs.toFloat()
+    }
+
+    BoxWithConstraints(modifier = modifier) {
+        val sizing = calculateYouTubeMediaStageSizing(
+            availableWidth = maxWidth,
+            availableHeight = maxHeight
         )
-        if (artist.isNotBlank()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(top = 4.dp, bottom = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            MediaPresentationSelector(
+                selected = presentation,
+                onSelect = { nextPresentation ->
+                    if (nextPresentation != presentation) {
+                        resumeAfterPresentationSwitch = isPlaying
+                        presentation = nextPresentation
+                    }
+                },
+                modifier = Modifier.padding(bottom = 12.dp)
+            )
+
+            YouTubeMediaStage(
+                presentation = presentation,
+                artwork = artwork,
+                title = title,
+                youTubeView = youTubeView,
+                sizing = sizing,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(Modifier.height(18.dp))
+            TrackMetadata(
+                title = title,
+                artist = artist,
+                onDismissTrack = onNext,
+                onAddTrack = onEndYouTubeSession
+            )
+
+            PlaybackProgress(
+                sliderPosition = sliderPosition,
+                durationMs = durationMs,
+                positionMs = positionMs,
+                enabled = canSeek,
+                onValueChange = {
+                    isSeeking = true
+                    sliderPosition = it
+                },
+                onValueChangeFinished = {
+                    if (canSeek) {
+                        onSeekTo(sliderPosition.toLong())
+                    }
+                    isSeeking = false
+                },
+                modifier = Modifier.padding(top = 12.dp)
+            )
+
+            TransportControls(
+                isPlaying = isPlaying,
+                playPauseEnabled = isPlayPauseEnabled,
+                shuffleEnabled = shuffleEnabled,
+                onToggleShuffle = { shuffleEnabled = !shuffleEnabled },
+                onPrevious = onPrevious,
+                onTogglePlayPause = { if (isPlaying) onPause() else onPlay() },
+                onNext = onNext,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+
+            Spacer(Modifier.height(6.dp))
             Text(
-                text = artist,
+                text = formatYouTubeStatusText(state.status, state.error),
                 color = PlayerMuted,
-                fontSize = 15.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 5.dp)
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            SecondaryActionsRow(
+                isYouTubeMode = true,
+                onQueueClick = {},
+                onEndYouTubeSession = onEndYouTubeSession
+            )
+
+            LyricsPreviewCard(
+                modifier = Modifier.padding(top = 4.dp)
             )
         }
-        if (album.isNotBlank()) {
-            Text(
-                text = album,
-                color = PlayerMuted.copy(alpha = 0.8f),
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 3.dp)
-            )
-        }
-
-        var sliderPosition by remember(track?.mediaId) {
-            mutableFloatStateOf(positionMs.toFloat())
-        }
-        var isSeeking by remember(track?.mediaId) { mutableStateOf(false) }
-        LaunchedEffect(track?.mediaId, positionMs, isSeeking) {
-            if (!isSeeking) sliderPosition = positionMs.toFloat()
-        }
-        Slider(
-            value = if (durationMs > 0L) {
-                sliderPosition.coerceIn(0f, durationMs.toFloat())
-            } else {
-                0f
-            },
-            onValueChange = {
-                isSeeking = true
-                sliderPosition = it
-            },
-            onValueChangeFinished = {
-                if (canSeek) {
-                    onSeekTo(sliderPosition.toLong())
-                }
-                isSeeking = false
-            },
-            valueRange = 0f..durationMs.coerceAtLeast(1L).toFloat(),
-            enabled = canSeek,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 20.dp)
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(formatPlaybackTime(positionMs), color = PlayerMuted, fontSize = 12.sp)
-            Text(formatPlaybackDuration(durationMs), color = PlayerMuted, fontSize = 12.sp)
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 14.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onPrevious) {
-                Icon(Icons.Default.SkipPrevious, "Faixa anterior", tint = Color.White, modifier = Modifier.size(34.dp))
-            }
-            IconButton(
-                onClick = { if (isPlaying) onPause() else onPlay() },
-                enabled = isPlayPauseEnabled,
-                modifier = Modifier
-                    .padding(horizontal = 24.dp)
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(
-                        if (isPlayPauseEnabled) Color(0xFF6E1315) else PlayerSurface
-                    )
-            ) {
-                Icon(
-                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (isPlaying) "Pausar" else "Reproduzir",
-                    tint = if (isPlayPauseEnabled) Color.White else PlayerMuted,
-                    modifier = Modifier.size(36.dp)
-                )
-            }
-            IconButton(onClick = onNext) {
-                Icon(Icons.Default.SkipNext, "Próxima faixa", tint = Color.White, modifier = Modifier.size(34.dp))
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
-        Text(
-            text = formatYouTubeStatusText(state.status, state.error),
-            color = PlayerMuted,
-            fontSize = 12.sp
-        )
     }
 }
 
@@ -660,10 +1263,12 @@ private fun QueueTrackRow(
 }
 
 @Composable
-private fun EmptyPlayerState(message: String) {
+private fun EmptyPlayerState(
+    message: String,
+    modifier: Modifier = Modifier
+) {
     Column(
-        modifier = Modifier
-            .fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
