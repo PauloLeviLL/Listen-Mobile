@@ -177,6 +177,7 @@ class PlaybackController private constructor(
         if (!isConnected.value) return false
         if (items.isEmpty()) {
             if (startIndex != 0) return false
+            playbackErrorCode.value = null
             mediaController.pause()
             mediaController.clearMediaItems()
             publishQueueChange()
@@ -190,6 +191,7 @@ class PlaybackController private constructor(
             return false
         }
 
+        playbackErrorCode.value = null
         mediaController.pause()
         mediaController.setMediaItems(mediaItems, startIndex, C.TIME_UNSET)
         mediaController.prepare()

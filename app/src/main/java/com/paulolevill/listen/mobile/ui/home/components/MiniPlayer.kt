@@ -39,13 +39,60 @@ fun MiniPlayer(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val title = controller.currentTitle.value.ifBlank { "Faixa sem título" }
-    val artist = controller.currentArtist.value
-    val artwork = controller.currentArtworkUri.value
-    val isPlaying = controller.isPlaying.value
     val position = controller.currentPosition.value
     val duration = controller.duration.value
-    val progress = if (duration > 0L) position.toFloat() / duration.toFloat() else 0f
+    MiniPlayerContent(
+        title = controller.currentTitle.value.ifBlank { "Faixa sem título" },
+        artist = controller.currentArtist.value,
+        artwork = controller.currentArtworkUri.value,
+        isPlaying = controller.isPlaying.value,
+        progress = if (duration > 0L) position.toFloat() / duration.toFloat() else 0f,
+        onPlayPause = onPlayPause,
+        onClick = onClick,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun QueueMiniPlayer(
+    title: String?,
+    artist: String?,
+    artworkUri: String?,
+    isPlaying: Boolean,
+    positionMs: Long?,
+    durationMs: Long?,
+    onPlayPause: () -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val progress = if (durationMs != null && durationMs > 0L && positionMs != null) {
+        positionMs.toFloat() / durationMs.toFloat()
+    } else {
+        0f
+    }
+    MiniPlayerContent(
+        title = title.orEmpty().ifBlank { "Faixa sem título" },
+        artist = artist.orEmpty(),
+        artwork = artworkUri,
+        isPlaying = isPlaying,
+        progress = progress,
+        onPlayPause = onPlayPause,
+        onClick = onClick,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun MiniPlayerContent(
+    title: String,
+    artist: String,
+    artwork: String?,
+    isPlaying: Boolean,
+    progress: Float,
+    onPlayPause: () -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     Column(
         modifier = modifier
             .fillMaxWidth()

@@ -50,12 +50,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import coil3.compose.SubcomposeAsyncImage
 import com.paulolevill.listen.mobile.playback.PlaybackController
+import com.paulolevill.listen.mobile.playback.PlaybackQueue
+import com.paulolevill.listen.mobile.playback.PlaybackQueueItem
+import com.paulolevill.listen.mobile.playback.PlaybackStatus
 import com.paulolevill.listen.mobile.playback.YouTubeEmbedPlaybackError
 import com.paulolevill.listen.mobile.playback.YouTubeEmbedPlaybackErrorKind
 import com.paulolevill.listen.mobile.playback.YouTubeEmbedPlaybackState
@@ -78,21 +80,68 @@ fun FullPlayerScreen(
     onYouTubePlay: () -> Unit = {},
     onYouTubePause: () -> Unit = {},
     onYouTubeSeekTo: (Long) -> Unit = {},
-    onYouTubeEndSession: () -> Unit = {}
+    onYouTubeEndSession: () -> Unit = {},
+    globalQueue: List<PlaybackQueueItem> = emptyList(),
+    globalCurrentIndex: Int = PlaybackQueue.INDEX_NONE,
+    currentQueueItem: PlaybackQueueItem? = null,
+    playbackStatus: PlaybackStatus = PlaybackStatus.IDLE,
+    globalIsPlaying: Boolean = false,
+    globalPositionMs: Long? = null,
+    globalDurationMs: Long? = null,
+    errorMessage: String? = null,
+    onPlayAt: (Int) -> Unit = {},
+    onSkipPrevious: () -> Unit = {},
+    onSkipNext: () -> Unit = {},
+    onTogglePlayPause: () -> Unit = {},
+    onSeek: (Long) -> Unit = {}
 ) {
     var showingQueue by remember { mutableStateOf(false) }
+    val usesGlobalQueue = currentQueueItem != null || globalQueue.isNotEmpty()
     val queueRevision = controller?.queueRevision?.intValue ?: 0
-    val queue = remember(controller, queueRevision) { controller?.queueItems().orEmpty() }
-    val currentIndex = controller?.currentQueueIndex?.intValue ?: -1
-    val currentPosition = controller?.currentPosition?.value ?: 0L
-    val duration = controller?.duration?.value ?: 0L
-    val isPlaying = controller?.isPlaying?.value == true
+    val controllerQueue = remember(controller, queueRevision) { controller?.queueItems().orEmpty() }
+    val activeIndex = if (usesGlobalQueue) {
+        globalCurrentIndex
+    } else {
+        controller?.currentQueueIndex?.intValue ?: PlaybackQueue.INDEX_NONE
+    }
+    val currentPosition = if (usesGlobalQueue) {
+        globalPositionMs ?: 0L
+    } else {
+        controller?.currentPosition?.value ?: 0L
+    }
+    val duration = if (usesGlobalQueue) {
+        globalDurationMs ?: 0L
+    } else {
+        controller?.duration?.value ?: 0L
+    }
+    val isPlaying = if (usesGlobalQueue) globalIsPlaying else controller?.isPlaying?.value == true
     val playbackState = controller?.playbackState?.value ?: Player.STATE_IDLE
-    val title = controller?.currentTitle?.value.orEmpty()
-    val artist = controller?.currentArtist?.value.orEmpty()
-    val album = controller?.currentAlbum?.value.orEmpty()
-    val artwork = controller?.currentArtworkUri?.value
-    val hasCurrentItem = controller != null && currentIndex in queue.indices
+    val title = if (usesGlobalQueue) {
+        currentQueueItem?.title.orEmpty()
+    } else {
+        controller?.currentTitle?.value.orEmpty()
+    }
+    val artist = if (usesGlobalQueue) {
+        currentQueueItem?.artist.orEmpty()
+    } else {
+        controller?.currentArtist?.value.orEmpty()
+    }
+    val album = if (usesGlobalQueue) {
+        currentQueueItem?.album.orEmpty()
+    } else {
+        controller?.currentAlbum?.value.orEmpty()
+    }
+    val artwork = if (usesGlobalQueue) {
+        currentQueueItem?.artworkUri
+    } else {
+        controller?.currentArtworkUri?.value
+    }
+    val hasCurrentItem = if (usesGlobalQueue) {
+        currentQueueItem != null && activeIndex in globalQueue.indices
+    } else {
+        controller != null && activeIndex in controllerQueue.indices
+    }
+    val currentKey: Any? = if (usesGlobalQueue) currentQueueItem?.itemId else activeIndex
 
     BackHandler(enabled = true) {
         if (!isYouTubeMode && showingQueue) showingQueue = false else onClose()
@@ -141,12 +190,37 @@ fun FullPlayerScreen(
                 onPlay = onYouTubePlay,
                 onPause = onYouTubePause,
                 onSeekTo = onYouTubeSeekTo,
+                onPrevious = onSkipPrevious,
+                onNext = onSkipNext,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
             )
         } else if (showingQueue) {
-            if (queue.isEmpty()) {
+            if (usesGlobalQueue) {
+                if (globalQueue.isEmpty()) {
+                    EmptyPlayerState("A fila está vazia")
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        globalQueue.forEachIndexed { index, item ->
+                            key(item.itemId) {
+                                QueueTrackRow(
+                                    title = item.title,
+                                    artist = item.artist,
+                                    selected = index == activeIndex,
+                                    onClick = { onPlayAt(index) }
+                                )
+                            }
+                        }
+                    }
+                }
+            } else if (controllerQueue.isEmpty()) {
                 EmptyPlayerState("A fila está vazia")
             } else {
                 Column(
@@ -156,11 +230,12 @@ fun FullPlayerScreen(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    queue.forEachIndexed { index, item ->
+                    controllerQueue.forEachIndexed { index, item ->
                         key(item.mediaId + index) {
                             QueueTrackRow(
-                                item = item,
-                                selected = index == currentIndex,
+                                title = item.mediaMetadata.title?.toString(),
+                                artist = item.mediaMetadata.artist?.toString(),
+                                selected = index == activeIndex,
                                 onClick = { controller?.playAt(index) }
                             )
                         }
@@ -236,11 +311,11 @@ fun FullPlayerScreen(
                     )
                 }
 
-                var sliderPosition by remember(currentIndex) {
+                var sliderPosition by remember(currentKey) {
                     mutableFloatStateOf(currentPosition.toFloat())
                 }
-                var isSeeking by remember(currentIndex) { mutableStateOf(false) }
-                LaunchedEffect(currentIndex, currentPosition, isSeeking) {
+                var isSeeking by remember(currentKey) { mutableStateOf(false) }
+                LaunchedEffect(currentKey, currentPosition, isSeeking) {
                     if (!isSeeking) sliderPosition = currentPosition.toFloat()
                 }
                 Slider(
@@ -251,7 +326,11 @@ fun FullPlayerScreen(
                     },
                     onValueChangeFinished = {
                         if (duration > 0L && currentPosition >= 0L) {
-                            controller.seekTo(sliderPosition.toLong())
+                            if (usesGlobalQueue) {
+                                onSeek(sliderPosition.toLong())
+                            } else {
+                                controller?.seekTo(sliderPosition.toLong())
+                            }
                         }
                         isSeeking = false
                     },
@@ -273,11 +352,15 @@ fun FullPlayerScreen(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = { controller.skipToPrevious() }) {
+                    IconButton(onClick = {
+                        if (usesGlobalQueue) onSkipPrevious() else controller?.skipToPrevious()
+                    }) {
                         Icon(Icons.Default.SkipPrevious, "Faixa anterior", tint = Color.White, modifier = Modifier.size(34.dp))
                     }
                     IconButton(
-                        onClick = { controller.togglePlayPause() },
+                        onClick = {
+                            if (usesGlobalQueue) onTogglePlayPause() else controller?.togglePlayPause()
+                        },
                         modifier = Modifier
                             .padding(horizontal = 24.dp)
                             .size(64.dp)
@@ -291,14 +374,35 @@ fun FullPlayerScreen(
                             modifier = Modifier.size(36.dp)
                         )
                     }
-                    IconButton(onClick = { controller.skipToNext() }) {
+                    IconButton(onClick = {
+                        if (usesGlobalQueue) onSkipNext() else controller?.skipToNext()
+                    }) {
                         Icon(Icons.Default.SkipNext, "Próxima faixa", tint = Color.White, modifier = Modifier.size(34.dp))
                     }
                 }
-                when {
-                    playbackState == Player.STATE_BUFFERING -> Text("Carregando…", color = PlayerMuted, fontSize = 12.sp)
-                    controller?.playbackErrorCode?.value != null -> Text("Não foi possível reproduzir esta faixa", color = PlayerMuted, fontSize = 12.sp)
-                    playbackState == Player.STATE_ENDED -> Text("Faixa concluída", color = PlayerMuted, fontSize = 12.sp)
+                if (usesGlobalQueue) {
+                    when (playbackStatus) {
+                        PlaybackStatus.LOADING,
+                        PlaybackStatus.BUFFERING ->
+                            Text("Carregando…", color = PlayerMuted, fontSize = 12.sp)
+                        PlaybackStatus.ERROR,
+                        PlaybackStatus.UNAVAILABLE ->
+                            Text(
+                                errorMessage?.ifBlank { "Não foi possível reproduzir esta faixa" }
+                                    ?: "Não foi possível reproduzir esta faixa",
+                                color = PlayerMuted,
+                                fontSize = 12.sp
+                            )
+                        PlaybackStatus.ENDED ->
+                            Text("Faixa concluída", color = PlayerMuted, fontSize = 12.sp)
+                        else -> Unit
+                    }
+                } else {
+                    when {
+                        playbackState == Player.STATE_BUFFERING -> Text("Carregando…", color = PlayerMuted, fontSize = 12.sp)
+                        controller?.playbackErrorCode?.value != null -> Text("Não foi possível reproduzir esta faixa", color = PlayerMuted, fontSize = 12.sp)
+                        playbackState == Player.STATE_ENDED -> Text("Faixa concluída", color = PlayerMuted, fontSize = 12.sp)
+                    }
                 }
             }
         }
@@ -313,6 +417,8 @@ private fun YouTubeEmbedPlayerContent(
     onPlay: () -> Unit,
     onPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val title = track?.title.orEmpty().ifBlank { "Faixa sem título" }
@@ -454,10 +560,14 @@ private fun YouTubeEmbedPlayerContent(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            IconButton(onClick = onPrevious) {
+                Icon(Icons.Default.SkipPrevious, "Faixa anterior", tint = Color.White, modifier = Modifier.size(34.dp))
+            }
             IconButton(
                 onClick = { if (isPlaying) onPause() else onPlay() },
                 enabled = isPlayPauseEnabled,
                 modifier = Modifier
+                    .padding(horizontal = 24.dp)
                     .size(64.dp)
                     .clip(RoundedCornerShape(50))
                     .background(
@@ -470,6 +580,9 @@ private fun YouTubeEmbedPlayerContent(
                     tint = if (isPlayPauseEnabled) Color.White else PlayerMuted,
                     modifier = Modifier.size(36.dp)
                 )
+            }
+            IconButton(onClick = onNext) {
+                Icon(Icons.Default.SkipNext, "Próxima faixa", tint = Color.White, modifier = Modifier.size(34.dp))
             }
         }
 
@@ -518,8 +631,12 @@ internal fun formatYouTubeStatusText(
 }
 
 @Composable
-private fun QueueTrackRow(item: MediaItem, selected: Boolean, onClick: () -> Unit) {
-    val metadata = item.mediaMetadata
+private fun QueueTrackRow(
+    title: String?,
+    artist: String?,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -529,14 +646,14 @@ private fun QueueTrackRow(item: MediaItem, selected: Boolean, onClick: () -> Uni
             .padding(horizontal = 16.dp, vertical = 13.dp)
     ) {
         Text(
-            metadata.title?.toString().orEmpty().ifBlank { "Faixa sem título" },
+            title.orEmpty().ifBlank { "Faixa sem título" },
             color = Color.White,
             fontSize = 14.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        metadata.artist?.toString()?.takeIf(String::isNotBlank)?.let {
+        artist?.takeIf(String::isNotBlank)?.let {
             Text(it, color = PlayerMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

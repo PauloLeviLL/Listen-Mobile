@@ -44,6 +44,7 @@ import com.paulolevill.listen.mobile.playback.ActivePlaybackModality
 import com.paulolevill.listen.mobile.playback.CatalogPlaybackCoordinator
 import com.paulolevill.listen.mobile.playback.CatalogPlaybackResult
 import com.paulolevill.listen.mobile.playback.PlaybackController
+import com.paulolevill.listen.mobile.playback.PlaybackQueueItem
 import com.paulolevill.listen.mobile.playback.PlaybackSessionCoordinator
 import com.paulolevill.listen.mobile.playback.WebViewYouTubeEmbedPlaybackAdapter
 import com.paulolevill.listen.mobile.ui.album.AlbumSelectionState
@@ -176,6 +177,24 @@ fun PlayerScreen(
                         "Não foi possível iniciar esta faixa."
                 }
                 showWriteError(message)
+            },
+            playMedia3 = {
+                val playbackController = controllerState.value
+                if (playbackController != null && playbackController.isConnected.value) {
+                    playbackController.play()
+                }
+            },
+            pauseMedia3 = {
+                val playbackController = controllerState.value
+                if (playbackController != null && playbackController.isConnected.value) {
+                    playbackController.pause()
+                }
+            },
+            seekMedia3 = { positionMs ->
+                val playbackController = controllerState.value
+                playbackController != null &&
+                    playbackController.isConnected.value &&
+                    playbackController.seekTo(positionMs)
             }
         )
     }
@@ -288,6 +307,50 @@ fun PlayerScreen(
         }
     }
 
+    val activeQueueItem = sessionUiState.currentItem
+    val media3PlaybackState = controller?.playbackState?.value ?: Player.STATE_IDLE
+    val media3IsPlaying = controller?.isPlaying?.value == true
+    val media3ErrorCode = controller?.playbackErrorCode?.value
+    val media3Position = controller?.currentPosition?.value ?: 0L
+    val media3Duration = controller?.duration?.value ?: 0L
+    val media3QueueRevision = controller?.queueRevision?.intValue ?: 0
+    val media3QueueIndex = controller?.currentQueueIndex?.intValue ?: -1
+    val media3CurrentMediaId = if (activeQueueItem is PlaybackQueueItem.Media3) {
+        controller?.currentQueueItem()?.mediaId
+    } else {
+        null
+    }
+
+    LaunchedEffect(
+        controller,
+        sessionUiState.modality,
+        activeQueueItem?.itemId,
+        sessionUiState.playbackSessionToken,
+        media3CurrentMediaId,
+        media3PlaybackState,
+        media3IsPlaying,
+        media3ErrorCode,
+        media3Position,
+        media3Duration,
+        media3QueueRevision,
+        media3QueueIndex
+    ) {
+        if (controller != null &&
+            activeQueueItem is PlaybackQueueItem.Media3 &&
+            media3CurrentMediaId != null
+        ) {
+            playbackSessionCoordinator.updateMedia3Playback(
+                mediaId = media3CurrentMediaId,
+                playbackState = media3PlaybackState,
+                isPlaying = media3IsPlaying,
+                errorCode = media3ErrorCode,
+                positionMs = media3Position,
+                durationMs = media3Duration,
+                playbackSessionToken = sessionUiState.playbackSessionToken
+            )
+        }
+    }
+
     val navigationItems = listOf(
         BottomNavigationItemUi(
             id = "home",
@@ -395,8 +458,12 @@ fun PlayerScreen(
         },
 
         onPlayPause = {
-            playbackSessionCoordinator.prepareForMedia3Playback()
-            controller?.togglePlayPause()
+            if (sessionUiState.currentItem != null) {
+                playbackSessionCoordinator.togglePlayPause()
+            } else {
+                playbackSessionCoordinator.prepareForMedia3Playback()
+                controller?.togglePlayPause()
+            }
         },
 
         onMiniPlayerClick = {
@@ -551,6 +618,10 @@ fun PlayerScreen(
         migrationState = migrationState,
         localPlaylistAvailability = localPlaylistAvailability,
         activeYouTubeTrack = sessionUiState.activeYouTubeTrack,
+        activeQueueItem = sessionUiState.currentItem,
+        isQueuePlaying = sessionUiState.isPlaying,
+        queuePositionMs = sessionUiState.positionMs,
+        queueDurationMs = sessionUiState.durationMs,
 
         modifier = Modifier.fillMaxSize()
     )
@@ -565,17 +636,30 @@ fun PlayerScreen(
                 youTubeState = youTubeState,
                 youTubeView = webViewAdapter?.view,
                 onYouTubePlay = {
-                    catalogPlaybackScope.launch { youTubeAdapter?.play() }
+                    playbackSessionCoordinator.play()
                 },
                 onYouTubePause = {
-                    catalogPlaybackScope.launch { youTubeAdapter?.pause() }
+                    playbackSessionCoordinator.pause()
                 },
                 onYouTubeSeekTo = { positionMs ->
-                    catalogPlaybackScope.launch { youTubeAdapter?.seekTo(positionMs) }
+                    playbackSessionCoordinator.seekTo(positionMs)
                 },
                 onYouTubeEndSession = {
                     playbackSessionCoordinator.endYouTubeSession()
                 },
+                globalQueue = sessionUiState.queue,
+                globalCurrentIndex = sessionUiState.currentIndex,
+                currentQueueItem = sessionUiState.currentItem,
+                playbackStatus = sessionUiState.playbackStatus,
+                globalIsPlaying = sessionUiState.isPlaying,
+                globalPositionMs = sessionUiState.positionMs,
+                globalDurationMs = sessionUiState.durationMs,
+                errorMessage = sessionUiState.errorMessage,
+                onPlayAt = { index -> playbackSessionCoordinator.playAt(index) },
+                onSkipPrevious = { playbackSessionCoordinator.skipToPrevious() },
+                onSkipNext = { playbackSessionCoordinator.skipToNext() },
+                onTogglePlayPause = { playbackSessionCoordinator.togglePlayPause() },
+                onSeek = { positionMs -> playbackSessionCoordinator.seekTo(positionMs) },
                 modifier = Modifier.fillMaxSize()
             )
         }

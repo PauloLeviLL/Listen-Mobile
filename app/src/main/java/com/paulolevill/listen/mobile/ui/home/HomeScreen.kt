@@ -80,6 +80,7 @@ import com.paulolevill.listen.mobile.ui.home.components.BottomNavigationItemUi
 import com.paulolevill.listen.mobile.ui.home.components.CategoryFilters
 import com.paulolevill.listen.mobile.ui.home.components.HomeHeader
 import com.paulolevill.listen.mobile.ui.home.components.MiniPlayer
+import com.paulolevill.listen.mobile.ui.home.components.QueueMiniPlayer
 import com.paulolevill.listen.mobile.ui.home.components.YouTubeMiniPlayer
 import com.paulolevill.listen.mobile.ui.home.components.ProfileDrawer
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedAlbumUi
@@ -99,6 +100,7 @@ import com.paulolevill.listen.mobile.ui.theme.ListenOnSurfaceVariant
 import com.paulolevill.listen.mobile.ui.theme.ListenSurfaceHigh
 import com.paulolevill.listen.mobile.ui.theme.ListenSurfaceLow
 import com.paulolevill.listen.mobile.playback.PlaybackController
+import com.paulolevill.listen.mobile.playback.PlaybackQueueItem
 import com.paulolevill.listen.mobile.playback.YouTubeEmbedTrack
 import kotlinx.coroutines.launch
 
@@ -170,7 +172,11 @@ fun HomeScreen(
     migrationController: PlaylistMigrationController? = null,
     migrationState: PlaylistMigrationUiState = PlaylistMigrationUiState.AwaitingAuthentication,
     localPlaylistAvailability: LocalPlaylistAvailability = LocalPlaylistAvailability.Checking,
-    activeYouTubeTrack: YouTubeEmbedTrack? = null
+    activeYouTubeTrack: YouTubeEmbedTrack? = null,
+    activeQueueItem: PlaybackQueueItem? = null,
+    isQueuePlaying: Boolean = false,
+    queuePositionMs: Long? = null,
+    queueDurationMs: Long? = null
 ) {
     var selectedCategory by remember {
         mutableStateOf("Tudo")
@@ -673,20 +679,40 @@ fun HomeScreen(
                                 }
                             } else {
                                 val currentController = playbackController
-                                if (activeYouTubeTrack != null) {
-                                    YouTubeMiniPlayer(
-                                        track = activeYouTubeTrack,
-                                        onClick = onMiniPlayerClick
-                                    )
-                                } else if (currentController != null &&
-                                    currentController.queueItemCount.intValue > 0 &&
-                                    currentController.currentQueueIndex.intValue >= 0
-                                ) {
-                                    MiniPlayer(
-                                        controller = currentController,
-                                        onPlayPause = onPlayPause,
-                                        onClick = onMiniPlayerClick
-                                    )
+                                when {
+                                    activeQueueItem is PlaybackQueueItem.YouTube -> {
+                                        YouTubeMiniPlayer(
+                                            track = activeQueueItem.track,
+                                            onClick = onMiniPlayerClick
+                                        )
+                                    }
+                                    activeQueueItem != null -> {
+                                        QueueMiniPlayer(
+                                            title = activeQueueItem.title,
+                                            artist = activeQueueItem.artist,
+                                            artworkUri = activeQueueItem.artworkUri,
+                                            isPlaying = isQueuePlaying,
+                                            positionMs = queuePositionMs,
+                                            durationMs = queueDurationMs ?: activeQueueItem.durationMs,
+                                            onPlayPause = onPlayPause,
+                                            onClick = onMiniPlayerClick
+                                        )
+                                    }
+                                    activeYouTubeTrack != null -> {
+                                        YouTubeMiniPlayer(
+                                            track = activeYouTubeTrack,
+                                            onClick = onMiniPlayerClick
+                                        )
+                                    }
+                                    currentController != null &&
+                                        currentController.queueItemCount.intValue > 0 &&
+                                        currentController.currentQueueIndex.intValue >= 0 -> {
+                                        MiniPlayer(
+                                            controller = currentController,
+                                            onPlayPause = onPlayPause,
+                                            onClick = onMiniPlayerClick
+                                        )
+                                    }
                                 }
                             }
                         }
