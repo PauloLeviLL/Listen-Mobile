@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
@@ -50,6 +51,7 @@ import com.paulolevill.listen.mobile.data.remote.CatalogSearchUiState
 import com.paulolevill.listen.mobile.data.remote.dto.ArtistCardDto
 import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
+import coil3.compose.SubcomposeAsyncImage
 import kotlinx.coroutines.delay
 
 private val SearchBackground = Color(0xFF09090B)
@@ -443,6 +445,7 @@ private fun TrackResultRow(track: YouTubeCatalogTrack, onClick: () -> Unit) {
     ) {
         ResultArtwork(
             label = track.title,
+            imageUrl = searchTrackArtworkUrl(track),
             modifier = Modifier
                 .size(48.dp)
                 .clip(RoundedCornerShape(8.dp))
@@ -488,6 +491,7 @@ private fun AlbumResultRow(
     ) {
         ResultArtwork(
             label = album.title,
+            imageUrl = searchAlbumArtworkUrl(album),
             modifier = Modifier
                 .size(48.dp)
                 .clip(RoundedCornerShape(8.dp))
@@ -529,6 +533,7 @@ private fun ArtistResultRow(
     ) {
         ResultArtwork(
             label = artist.name,
+            imageUrl = searchArtistAvatarUrl(artist),
             modifier = Modifier
                 .size(48.dp)
                 .clip(CircleShape)
@@ -556,16 +561,48 @@ private fun ArtistResultRow(
     }
 }
 
+internal fun searchTrackArtworkUrl(track: YouTubeCatalogTrack): String? =
+    track.artworkUrl.trim().takeIf { it.isNotEmpty() }
+
+internal fun searchAlbumArtworkUrl(album: RecommendedAlbumResponse): String? =
+    album.artworkUrl.trim().takeIf { it.isNotEmpty() }
+
+internal fun searchArtistAvatarUrl(artist: ArtistCardDto): String? =
+    artist.avatarUrl.trim().takeIf { it.isNotEmpty() }
+
 @Composable
 private fun ResultArtwork(
     label: String,
+    imageUrl: String?,
     modifier: Modifier = Modifier
 ) {
+    val artworkModel = imageUrl?.trim()?.takeIf { it.isNotEmpty() }
     Box(
         modifier = modifier.background(SearchSurfaceHigh),
         contentAlignment = Alignment.Center
     ) {
-        val initial = label.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "•"
+        if (artworkModel != null) {
+            SubcomposeAsyncImage(
+                model = artworkModel,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                loading = { ResultArtworkFallback(label) },
+                error = { ResultArtworkFallback(label) }
+            )
+        } else {
+            ResultArtworkFallback(label)
+        }
+    }
+}
+
+@Composable
+private fun ResultArtworkFallback(label: String) {
+    val initial = label.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "•"
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
         Text(
             text = initial,
             color = SearchMuted,

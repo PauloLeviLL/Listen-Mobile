@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,6 +24,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.SubcomposeAsyncImage
+
+internal fun recommendedTrackArtworkUrl(track: RecommendedTrackUi): String? =
+    track.artworkUrl.trim().takeIf { it.isNotEmpty() }
 
 @Composable
 fun RecommendedTrackCard(
@@ -30,8 +35,10 @@ fun RecommendedTrackCard(
     artist: String,
     cover: Painter?,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    artworkUrl: String? = null
 ) {
+    val artworkModel = artworkUrl?.trim()?.takeIf { it.isNotEmpty() }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -46,20 +53,26 @@ fun RecommendedTrackCard(
                 .background(Color(0xFF222226)),
             contentAlignment = Alignment.Center
         ) {
-            if (cover != null) {
-                Image(
-                    painter = cover,
-                    contentDescription = "Capa de $title",
-                    modifier = Modifier.fillMaxWidth(),
-                    contentScale = ContentScale.Crop
-                )
-            } else {
-                Text(
-                    text = "Listen",
-                    color = Color(0xFF52525B),
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+            when {
+                artworkModel != null -> {
+                    SubcomposeAsyncImage(
+                        model = artworkModel,
+                        contentDescription = "Capa de $title",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                        loading = { RecommendedCoverFallback() },
+                        error = { RecommendedCoverFallback() }
+                    )
+                }
+                cover != null -> {
+                    Image(
+                        painter = cover,
+                        contentDescription = "Capa de $title",
+                        modifier = Modifier.fillMaxWidth(),
+                        contentScale = ContentScale.Crop
+                    )
+                }
+                else -> RecommendedCoverFallback()
             }
         }
 
@@ -85,5 +98,20 @@ fun RecommendedTrackCard(
                 overflow = TextOverflow.Ellipsis
             )
         }
+    }
+}
+
+@Composable
+private fun RecommendedCoverFallback() {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "Listen",
+            color = Color(0xFF52525B),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }

@@ -47,13 +47,16 @@ class CatalogSearchRepositoryTest {
             assertEquals("Eminem", data.query)
             assertEquals(1, data.artists.size)
             assertEquals("a1", data.artists.first().id)
+            assertEquals("https://img/artist.jpg", data.artists.first().avatarUrl)
             assertEquals(1, data.albums.size)
+            assertEquals("https://img/album.jpg", data.albums.first().artworkUrl)
             assertEquals(false, data.albums.first().tracksLoaded)
             assertEquals("deezer", data.albums.first().sourceProvider)
             assertEquals("103248", data.albums.first().sourceAlbumId)
             assertEquals(1, data.tracks.size)
             assertEquals("youtube", data.tracks.first().provider)
             assertEquals("EHkozMIXZ8w", data.tracks.first().externalId)
+            assertEquals("https://img/track.jpg", data.tracks.first().artworkUrl)
 
             val request = server.takeRequest()
             assertEquals("/api/catalog/search/overview?q=Eminem", request.path)
@@ -103,6 +106,8 @@ class CatalogSearchRepositoryTest {
         assertTrue(album.tracks.isEmpty())
         assertNull(payload.tracks.first().trackNumber)
         assertEquals("", payload.tracks.first().album)
+        assertEquals("", album.artworkUrl)
+        assertEquals("", payload.tracks.first().artworkUrl)
     }
 
     @Test

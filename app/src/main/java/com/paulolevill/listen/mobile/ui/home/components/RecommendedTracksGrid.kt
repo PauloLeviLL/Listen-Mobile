@@ -46,7 +46,8 @@ fun RecommendedTracksGrid(
                         onClick = {
                             onTrackClick(track)
                         },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        artworkUrl = recommendedTrackArtworkUrl(track)
                     )
                 }
 
