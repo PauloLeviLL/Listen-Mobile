@@ -3,6 +3,58 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+    <script>
+        (function () {
+            'use strict';
+            try {
+                var visibleProps = {
+                    hidden: false,
+                    visibilityState: 'visible',
+                    webkitHidden: false,
+                    webkitVisibilityState: 'visible',
+                    mozHidden: false,
+                    mozVisibilityState: 'visible',
+                    msHidden: false,
+                    msVisibilityState: 'visible'
+                };
+                var targets = [document];
+                if (typeof Document !== 'undefined' && Document.prototype) targets.push(Document.prototype);
+                targets.forEach(function (target) {
+                    Object.keys(visibleProps).forEach(function (prop) {
+                        try {
+                            Object.defineProperty(target, prop, {
+                                configurable: true,
+                                get: function () { return visibleProps[prop]; }
+                            });
+                        } catch (_) { }
+                    });
+                    ['visibilitychange', 'webkitvisibilitychange', 'mozvisibilitychange', 'msvisibilitychange']
+                        .forEach(function (eventName) {
+                            try {
+                                Object.defineProperty(target, 'on' + eventName, {
+                                    configurable: true,
+                                    get: function () { return null; },
+                                    set: function () { }
+                                });
+                            } catch (_) { }
+                        });
+                });
+            } catch (_) { }
+
+            var blockedEvents = {
+                visibilitychange: true,
+                webkitvisibilitychange: true,
+                mozvisibilitychange: true,
+                msvisibilitychange: true,
+                pagehide: true
+            };
+            var originalAddEventListener = EventTarget.prototype.addEventListener;
+            EventTarget.prototype.addEventListener = function (type, listener, options) {
+                if (blockedEvents[String(type).toLowerCase()]) return;
+                return originalAddEventListener.call(this, type, listener, options);
+            };
+        })();
+    </script>
     <style>
         html, body, #player-shell, #player {
             width: 100%;
@@ -97,6 +149,15 @@
                     durationSeconds: duration,
                     events: events.splice(0)
                 };
+            },
+            destroy: function () {
+                try {
+                    if (player && typeof player.destroy === 'function') player.destroy();
+                } catch (_) { }
+                player = null;
+                ready = false;
+                events = [];
+                active = { generation: 0, mediaId: null, videoId: null };
             }
         };
 

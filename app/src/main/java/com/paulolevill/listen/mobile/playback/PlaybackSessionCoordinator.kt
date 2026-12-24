@@ -64,7 +64,9 @@ class PlaybackSessionCoordinator(
     private val onFailure: (CatalogPlaybackResult.FailureKind) -> Unit = {},
     private val playMedia3: () -> Unit = {},
     private val pauseMedia3: () -> Unit = {},
-    private val seekMedia3: (Long) -> Boolean = { false }
+    private val seekMedia3: (Long) -> Boolean = { false },
+    private val onYouTubeAdapterChanged: (YouTubeEmbedPlaybackAdapter?) -> Unit = {},
+    private val onQueueChanged: (List<PlaybackQueueItem>, Int) -> Unit = { _, _ -> }
 ) {
     private val mutableUiState = MutableStateFlow(PlaybackSessionUiState())
     val uiState: StateFlow<PlaybackSessionUiState> = mutableUiState.asStateFlow()
@@ -389,6 +391,7 @@ class PlaybackSessionCoordinator(
         media3EndedArmed = false
         releaseYouTubeInternal()
         queue.clear()
+        publishBridgeQueue()
         mutableUiState.value = PlaybackSessionUiState(
             modality = ActivePlaybackModality.MEDIA3,
             activeYouTubeTrack = null,
@@ -421,6 +424,7 @@ class PlaybackSessionCoordinator(
     private fun startQueueItem(index: Int): Boolean {
         if (index !in queue.items.indices) return false
         if (!queue.select(index)) return false
+        publishBridgeQueue()
 
         val item = queue.items[index]
         val token = ++playbackSequence
@@ -459,12 +463,14 @@ class PlaybackSessionCoordinator(
             is PlaybackQueueItem.YouTube -> {
                 if (previousModality != ActivePlaybackModality.YOUTUBE_EMBED) {
                     releaseYouTubeInternal()
+                    // Troca do Media3 (ou sessão ociosa) para o embed: limpa o ExoPlayer
+                    // enquanto ele ainda é o player ativo da sessão, antes de ativar o YouTube.
+                    stopMedia3()
                 }
-                // Sempre interrompe o Media3 antes de iniciar o YouTube.
-                stopMedia3()
                 val adapter = mutableYouTubeAdapter.value ?: createYouTubeAdapter().also {
                     mutableYouTubeAdapter.value = it
                 }
+                onYouTubeAdapterChanged(adapter)
                 val track = item.track
                 mutableUiState.value = PlaybackSessionUiState(
                     modality = ActivePlaybackModality.YOUTUBE_EMBED,
@@ -486,6 +492,11 @@ class PlaybackSessionCoordinator(
                     if (mutableUiState.value.playbackSessionToken != token) return@launch
                     try {
                         adapter.loadTrack(track)
+                        if (mutableUiState.value.playbackSessionToken == token &&
+                            mutableUiState.value.currentItem?.itemId == item.itemId
+                        ) {
+                            adapter.play()
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
@@ -670,6 +681,11 @@ class PlaybackSessionCoordinator(
             currentIndex = queue.currentIndex,
             currentItem = queue.currentItem
         )
+        publishBridgeQueue()
+    }
+
+    private fun publishBridgeQueue() {
+        onQueueChanged(queue.items, queue.currentIndex)
     }
 
     private fun stopAllPlaybackAndReset(clearFullPlayer: Boolean) {
@@ -682,6 +698,7 @@ class PlaybackSessionCoordinator(
         } catch (_: IllegalStateException) {
             Unit
         }
+        publishBridgeQueue()
         mutableUiState.value = PlaybackSessionUiState(
             fullPlayerVisible = if (clearFullPlayer) false else mutableUiState.value.fullPlayerVisible,
             playbackSessionToken = token
@@ -710,6 +727,8 @@ class PlaybackSessionCoordinator(
                 adapter.release()
             } catch (_: Exception) {
                 Unit
+            } finally {
+                onYouTubeAdapterChanged(null)
             }
         }
     }

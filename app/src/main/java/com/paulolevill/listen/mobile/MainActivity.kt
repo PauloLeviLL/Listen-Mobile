@@ -28,6 +28,7 @@ import com.paulolevill.listen.mobile.data.auth.AuthSession
 import com.paulolevill.listen.mobile.data.auth.SecureTokenStore
 import com.paulolevill.listen.mobile.data.playlist.PlaylistMigrationComposition
 import com.paulolevill.listen.mobile.data.settings.SettingsRepository
+import com.paulolevill.listen.mobile.playback.YouTubePlaybackBridge
 import com.paulolevill.listen.mobile.ui.components.AmbientBackground
 import com.paulolevill.listen.mobile.ui.player.PlayerScreen
 import com.paulolevill.listen.mobile.ui.theme.ListenTheme
@@ -45,6 +46,7 @@ class MainActivity : ComponentActivity() {
         // initialize() não faz I/O; a restauração local é serializada no
         // executor dedicado fora da main thread.
         AuthSession.initialize(SecureTokenStore.create(applicationContext))
+        YouTubePlaybackBridge.initialize(applicationContext)
         // Mantém uma única composição de migração por processo. A construção
         // apenas conecta dependências; não inicia nem agenda uma migração.
         PlaylistMigrationComposition.get(applicationContext)

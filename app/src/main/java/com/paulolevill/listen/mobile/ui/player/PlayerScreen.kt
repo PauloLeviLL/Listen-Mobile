@@ -51,6 +51,7 @@ import com.paulolevill.listen.mobile.playback.PlaybackModality
 import com.paulolevill.listen.mobile.playback.PlaybackQueueItem
 import com.paulolevill.listen.mobile.playback.PlaybackSessionCoordinator
 import com.paulolevill.listen.mobile.playback.WebViewYouTubeEmbedPlaybackAdapter
+import com.paulolevill.listen.mobile.playback.YouTubePlaybackBridge
 import com.paulolevill.listen.mobile.ui.album.AlbumSelectionState
 import com.paulolevill.listen.mobile.ui.artist.ArtistSelectionState
 import com.paulolevill.listen.mobile.ui.home.HomeScreen
@@ -167,7 +168,7 @@ fun PlayerScreen(
         PlaybackSessionCoordinator(
             catalogCoordinator = catalogPlaybackCoordinator,
             scope = catalogPlaybackScope,
-            createYouTubeAdapter = { WebViewYouTubeEmbedPlaybackAdapter(context) },
+            createYouTubeAdapter = { YouTubePlaybackBridge.createAdapter(context) },
             enqueueAndPlayMedia3 = { item ->
                 val playbackController = controllerState.value
                 playbackController != null &&
@@ -214,8 +215,22 @@ fun PlayerScreen(
                 playbackController != null &&
                     playbackController.isConnected.value &&
                     playbackController.seekTo(positionMs)
+            },
+            onYouTubeAdapterChanged = { adapter ->
+                YouTubePlaybackBridge.onActiveAdapterChanged(adapter)
+            },
+            onQueueChanged = { items, currentIndex ->
+                YouTubePlaybackBridge.updateQueue(items, currentIndex)
             }
         )
+    }
+    DisposableEffect(playbackSessionCoordinator) {
+        YouTubePlaybackBridge.setQueueNavigation { index ->
+            playbackSessionCoordinator.playAt(index)
+        }
+        onDispose {
+            YouTubePlaybackBridge.setQueueNavigation(null)
+        }
     }
     val sessionUiState by playbackSessionCoordinator.uiState.collectAsState()
     val youTubeAdapter by playbackSessionCoordinator.youTubeAdapter.collectAsState()

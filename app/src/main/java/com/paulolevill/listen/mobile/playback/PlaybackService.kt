@@ -15,9 +15,15 @@ class PlaybackService : MediaSessionService() {
     private lateinit var exoPlayer: ExoPlayer
     private lateinit var mediaSession: MediaSession
 
+    private val youTubeSessionListener: (Boolean) -> Unit = { youTubeActive ->
+        applySessionPlayer(youTubeActive)
+    }
+
     override fun onCreate() {
         super.onCreate()
+        YouTubePlaybackBridge.initialize(applicationContext)
         initializePlayer()
+        YouTubePlaybackBridge.setSessionActiveListener(youTubeSessionListener)
     }
 
     private fun initializePlayer() {
@@ -38,11 +44,27 @@ class PlaybackService : MediaSessionService() {
         mediaSession = MediaSession.Builder(this, exoPlayer).build()
     }
 
+    private fun applySessionPlayer(youTubeActive: Boolean) {
+        if (!::mediaSession.isInitialized) return
+        val target = if (youTubeActive) {
+            YouTubePlaybackBridge.getOrCreatePlayer()
+        } else {
+            exoPlayer
+        }
+        if (mediaSession.player !== target) {
+            if (youTubeActive) {
+                exoPlayer.pause()
+            }
+            mediaSession.setPlayer(target)
+        }
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession {
         return mediaSession
     }
 
     override fun onDestroy() {
+        YouTubePlaybackBridge.clearSessionActiveListener(youTubeSessionListener)
         mediaSession.release()
         exoPlayer.release()
         super.onDestroy()

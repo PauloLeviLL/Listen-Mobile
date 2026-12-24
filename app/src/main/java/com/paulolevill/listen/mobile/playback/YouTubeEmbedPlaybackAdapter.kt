@@ -25,11 +25,11 @@ import kotlinx.serialization.serializer
 /** Real IFrame adapter. Supports background continuation without pausing when hidden. */
 class WebViewYouTubeEmbedPlaybackAdapter(context: Context) : YouTubeEmbedPlaybackAdapter {
 
+    private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
     private val eventGate = YouTubeEmbedEventGate()
     private val mutableState = MutableStateFlow(YouTubeEmbedPlaybackState())
     private val json = Json { ignoreUnknownKeys = true }
-    private var webView: PlayerWebView? = PlayerWebView(context).also { it.visibilityChanged = ::onVisibilityChanged }
     private var pageLoaded = false
     private var pollInFlight = false
     private var pollGeneration = 0L
@@ -37,6 +37,8 @@ class WebViewYouTubeEmbedPlaybackAdapter(context: Context) : YouTubeEmbedPlaybac
     private var initializationStarted = false
     private var lastViewVisible = false
     private var backgroundPlaybackEnabled = true
+    private var webView: BackgroundPlaybackWebView? =
+        YouTubeEmbedWebViewPool.acquire(appContext)
 
     override val state: StateFlow<YouTubeEmbedPlaybackState> = mutableState
 
@@ -53,15 +55,18 @@ class WebViewYouTubeEmbedPlaybackAdapter(context: Context) : YouTubeEmbedPlaybac
     init {
         checkMainThread()
         val playerView = requireNotNull(webView)
+        playerView.shouldKeepActive = ::shouldKeepActive
         playerView.setBackgroundColor(Color.BLACK)
         playerView.minimumWidth = dp(playerView, MIN_VIEWPORT_DP)
         playerView.minimumHeight = dp(playerView, MIN_VIEWPORT_DP)
         playerView.settings.javaScriptEnabled = true
         playerView.settings.domStorageEnabled = true
-        playerView.settings.mediaPlaybackRequiresUserGesture = true
+        playerView.settings.mediaPlaybackRequiresUserGesture = false
         playerView.settings.allowFileAccess = false
         playerView.settings.allowContentAccess = false
         playerView.webChromeClient = WebChromeClient()
+        playerView.onResume()
+        playerView.resumeTimers()
         playerView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String) {
                 super.onPageFinished(view, url)
@@ -137,15 +142,9 @@ class WebViewYouTubeEmbedPlaybackAdapter(context: Context) : YouTubeEmbedPlaybac
         mainHandler.post {
             val playerView = webView ?: return@post
             // Mantém o WebView e os timers ativos para continuar tocando em segundo plano.
+            playerView.onResume()
             playerView.resumeTimers()
-            if (backgroundPlaybackEnabled &&
-                (mutableState.value.status == YouTubeEmbedPlaybackStatus.PLAYING ||
-                        mutableState.value.status == YouTubeEmbedPlaybackStatus.BUFFERING)
-            ) {
-                startBackgroundPolling()
-            } else {
-                stopPolling()
-            }
+            updatePolling()
         }
     }
 
@@ -284,25 +283,35 @@ class WebViewYouTubeEmbedPlaybackAdapter(context: Context) : YouTubeEmbedPlaybac
         eventGate.release()
         initializationStarted = false
         stopPolling()
+        val hadLoadedPage = pageLoaded
         pageLoaded = false
+        initializationStarted = false
         val oldView = webView
         webView = null
         if (oldView != null) {
-            oldView.visibilityChanged = null
+            oldView.shouldKeepActive = null
             (oldView.parent as? ViewGroup)?.removeView(oldView)
+            if (hadLoadedPage) {
+                oldView.evaluateJavascript(
+                    "window.ListenYouTube && window.ListenYouTube.destroy && " +
+                            "window.ListenYouTube.destroy();",
+                    null
+                )
+            }
             oldView.stopLoading()
             oldView.webChromeClient = null
             oldView.webViewClient = WebViewClient()
+            // Garante que o iframe atual pare de tocar ao trocar de modalidade/item.
+            oldView.loadUrl("about:blank")
             oldView.removeAllViews()
-            oldView.destroy()
+            oldView.onPause()
+            YouTubeEmbedWebViewPool.release(oldView)
         }
         mutableState.value = YouTubeEmbedPlaybackState()
     }
 
-    private fun onVisibilityChanged() {
-        if (released) return
-        updatePolling()
-    }
+    private fun shouldKeepActive(): Boolean =
+        !released && backgroundPlaybackEnabled && (pageLoaded || initializationStarted)
 
     private fun updatePolling() {
         val playerView = webView ?: return
@@ -476,35 +485,6 @@ class WebViewYouTubeEmbedPlaybackAdapter(context: Context) : YouTubeEmbedPlaybac
         ?.takeIf { it.isFinite() && it > 0.0 }
         ?.times(1_000.0)
         ?.toLong()
-
-    private class PlayerWebView(context: Context) : WebView(context) {
-        var visibilityChanged: (() -> Unit)? = null
-
-        override fun onAttachedToWindow() {
-            super.onAttachedToWindow()
-            visibilityChanged?.invoke()
-        }
-
-        override fun onDetachedFromWindow() {
-            visibilityChanged?.invoke()
-            super.onDetachedFromWindow()
-        }
-
-        override fun onWindowVisibilityChanged(visibility: Int) {
-            super.onWindowVisibilityChanged(visibility)
-            visibilityChanged?.invoke()
-        }
-
-        override fun onVisibilityChanged(changedView: View, visibility: Int) {
-            super.onVisibilityChanged(changedView, visibility)
-            visibilityChanged?.invoke()
-        }
-
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            super.onSizeChanged(w, h, oldw, oldh)
-            visibilityChanged?.invoke()
-        }
-    }
 
     @Serializable
     private data class YouTubePlayerSnapshot(
