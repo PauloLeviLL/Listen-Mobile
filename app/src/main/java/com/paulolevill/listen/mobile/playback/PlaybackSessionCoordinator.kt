@@ -1,9 +1,13 @@
 package com.paulolevill.listen.mobile.playback
 
 import androidx.media3.common.Player
+import com.paulolevill.listen.mobile.data.remote.ApiResult
+import com.paulolevill.listen.mobile.data.remote.TrackRecommendationsSource
+import com.paulolevill.listen.mobile.data.remote.dto.TrackRadioResponse
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -11,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 enum class ActivePlaybackModality {
     NONE,
@@ -74,7 +79,9 @@ class PlaybackSessionCoordinator(
     private val pauseMedia3: () -> Unit = {},
     private val seekMedia3: (Long) -> Boolean = { false },
     private val onYouTubeAdapterChanged: (YouTubeEmbedPlaybackAdapter?) -> Unit = {},
-    private val onQueueChanged: (List<PlaybackQueueItem>, Int) -> Unit = { _, _ -> }
+    private val onQueueChanged: (List<PlaybackQueueItem>, Int) -> Unit = { _, _ -> },
+    private val recommendationsSource: TrackRecommendationsSource? = null,
+    private val onRadioFeedback: (String) -> Unit = {}
 ) {
     private val mutableUiState = MutableStateFlow(PlaybackSessionUiState())
     val uiState: StateFlow<PlaybackSessionUiState> = mutableUiState.asStateFlow()
@@ -98,8 +105,17 @@ class PlaybackSessionCoordinator(
     private var youTubeAwaitingPlayConfirmation = false
     private var youTubeLastDispatchedPlay: Boolean? = null
     private var youTubeLastCommandToken = -1L
+    private var radioSessionId: String? = null
+    private var radioRequestJob: Job? = null
+    private var radioRequestToken: Long = -1L
+    private var radioRequestItemId: String? = null
+    private var radioContinuationGeneration = 0L
+    private val recentPlayedKeys = LinkedHashSet<String>()
+    private val recentDeliveredKeys = LinkedHashSet<String>()
+    private val recentRejectedKeys = LinkedHashSet<String>()
 
     fun selectCatalogTrack(track: YouTubeCatalogTrack) {
+        beginNewRadioSession()
         val generation = ++selectionGeneration
         activeSelectionJob?.cancel()
         activeSelectionJob = scope.launch {
@@ -173,27 +189,40 @@ class PlaybackSessionCoordinator(
             stopAllPlaybackAndReset(clearFullPlayer = false)
             return true
         }
+        beginNewRadioSession()
         return startQueueItem(queue.currentIndex)
     }
 
     fun playAt(index: Int): Boolean {
         if (index !in queue.items.indices) return false
         cancelPendingCatalogSelection()
+        beginNewRadioSession()
         return startQueueItem(index)
     }
 
     fun skipToNext(): Boolean {
+        val current = queue.currentItem ?: return false
         val next = queue.currentIndex + 1
-        if (queue.currentIndex == PlaybackQueue.INDEX_NONE || next !in queue.items.indices) return false
         cancelPendingCatalogSelection()
-        return startQueueItem(next)
+        if (next in queue.items.indices) {
+            cancelPendingRadio()
+            return startQueueItem(next)
+        }
+        if (isRadioRequestActiveFor(current)) {
+            return true
+        }
+        return requestRadioContinuation(current)
     }
 
     fun skipToPrevious(): Boolean {
         val current = queue.currentIndex
-        if (current <= 0 || current !in queue.items.indices) return false
+        if (current !in queue.items.indices) return false
         cancelPendingCatalogSelection()
-        return startQueueItem(current - 1)
+        cancelPendingRadio()
+        if (current > 0) {
+            return startQueueItem(current - 1)
+        }
+        return restartCurrentTrack()
     }
 
     fun insert(index: Int, item: PlaybackQueueItem): Boolean {
@@ -221,6 +250,7 @@ class PlaybackSessionCoordinator(
             return true
         }
         if (removal.wasCurrent) {
+            beginNewRadioSession()
             startQueueItem(queue.currentIndex)
         } else {
             publishQueueState()
@@ -322,6 +352,7 @@ class PlaybackSessionCoordinator(
     }
 
     fun play() {
+        cancelPendingRadio()
         val state = mutableUiState.value
         when (state.modality) {
             ActivePlaybackModality.MEDIA3 -> playMedia3()
@@ -340,6 +371,7 @@ class PlaybackSessionCoordinator(
     }
 
     fun pause() {
+        cancelPendingRadio()
         val state = mutableUiState.value
         when (state.modality) {
             ActivePlaybackModality.MEDIA3 -> pauseMedia3()
@@ -358,6 +390,7 @@ class PlaybackSessionCoordinator(
     }
 
     fun togglePlayPause() {
+        cancelPendingRadio()
         val state = mutableUiState.value
         if (state.modality == ActivePlaybackModality.YOUTUBE_EMBED) {
             val item = state.currentItem as? PlaybackQueueItem.YouTube ?: return
@@ -381,12 +414,20 @@ class PlaybackSessionCoordinator(
         if (positionMs < 0L) return false
         val state = mutableUiState.value
         return when (state.modality) {
-            ActivePlaybackModality.MEDIA3 ->
-                if (state.currentItem is PlaybackQueueItem.Media3) seekMedia3(positionMs) else false
+            ActivePlaybackModality.MEDIA3 -> {
+                val sought = if (state.currentItem is PlaybackQueueItem.Media3) {
+                    seekMedia3(positionMs)
+                } else {
+                    false
+                }
+                if (sought) cancelPendingRadio()
+                sought
+            }
             ActivePlaybackModality.YOUTUBE_EMBED -> {
                 if (state.currentItem !is PlaybackQueueItem.YouTube) return false
                 val adapter = mutableYouTubeAdapter.value ?: return false
                 val token = state.playbackSessionToken
+                cancelPendingRadio()
                 scope.launch {
                     if (mutableUiState.value.playbackSessionToken != token) return@launch
                     try {
@@ -406,6 +447,8 @@ class PlaybackSessionCoordinator(
     /** Chamado antes de retomar ou iniciar reprodução Media3 fora da seleção de catálogo. */
     fun prepareForMedia3Playback() {
         cancelPendingCatalogSelection()
+        cancelPendingRadio()
+        radioSessionId = null
         playbackSequence += 1L
         youTubeEndedArmed = false
         media3EndedArmed = false
@@ -448,6 +491,7 @@ class PlaybackSessionCoordinator(
         publishBridgeQueue()
 
         val item = queue.items[index]
+        item.recommendationReference()?.let { rememberRadioKey(recentPlayedKeys, it.key) }
         val token = ++playbackSequence
         val previousState = mutableUiState.value
         val previousModality = previousState.modality
@@ -779,11 +823,338 @@ class PlaybackSessionCoordinator(
         )
     }
 
+    private fun restartCurrentTrack(): Boolean {
+        val state = mutableUiState.value
+        return when (state.modality) {
+            ActivePlaybackModality.MEDIA3 -> {
+                if (state.currentItem !is PlaybackQueueItem.Media3) return false
+                val sought = seekMedia3(0L)
+                if (sought) {
+                    mutableUiState.value = mutableUiState.value.copy(positionMs = 0L)
+                }
+                sought
+            }
+            ActivePlaybackModality.YOUTUBE_EMBED -> {
+                if (state.currentItem !is PlaybackQueueItem.YouTube) return false
+                val adapter = mutableYouTubeAdapter.value ?: return false
+                val token = state.playbackSessionToken
+                mutableUiState.value = mutableUiState.value.copy(positionMs = 0L)
+                scope.launch {
+                    if (mutableUiState.value.playbackSessionToken != token) return@launch
+                    try {
+                        adapter.seekTo(0L)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        Unit
+                    }
+                }
+                true
+            }
+            ActivePlaybackModality.NONE -> false
+        }
+    }
+
     private fun advanceAfterEnd(): Boolean {
         val next = queue.currentIndex + 1
-        if (next !in queue.items.indices) return false
+        if (next !in queue.items.indices) {
+            val endedItem = queue.currentItem ?: return false
+            if (isRadioRequestActiveFor(endedItem)) return true
+            return requestRadioContinuation(endedItem)
+        }
         cancelPendingCatalogSelection()
+        cancelPendingRadio()
         return startQueueItem(next)
+    }
+
+    private fun beginNewRadioSession() {
+        cancelPendingRadio()
+        radioSessionId = UUID.randomUUID().toString()
+    }
+
+    private fun isRadioRequestActiveFor(item: PlaybackQueueItem): Boolean {
+        val job = radioRequestJob ?: return false
+        if (!job.isActive) return false
+        val state = mutableUiState.value
+        return radioRequestToken == state.playbackSessionToken &&
+            radioRequestItemId == item.itemId &&
+            queue.currentItem?.itemId == item.itemId
+    }
+
+    private fun cancelPendingRadio() {
+        radioContinuationGeneration += 1L
+        radioRequestJob?.cancel()
+        radioRequestJob = null
+        radioRequestToken = -1L
+        radioRequestItemId = null
+    }
+
+    private fun finishRadioAttempt(requestGeneration: Long, feedbackMessage: String? = null) {
+        if (requestGeneration != radioContinuationGeneration) return
+        radioRequestJob = null
+        radioRequestToken = -1L
+        radioRequestItemId = null
+        radioContinuationGeneration += 1L
+        if (!feedbackMessage.isNullOrBlank()) {
+            onRadioFeedback(feedbackMessage)
+        }
+    }
+
+    private fun requestRadioContinuation(endedItem: PlaybackQueueItem): Boolean {
+        val source = recommendationsSource ?: return false
+        val seed = endedItem.recommendationReference() ?: return false
+        val state = mutableUiState.value
+        val endedToken = state.playbackSessionToken
+        val endedItemId = endedItem.itemId
+        val sessionId = radioSessionId ?: UUID.randomUUID().toString().also { radioSessionId = it }
+
+        cancelPendingRadio()
+        val requestGeneration = radioContinuationGeneration
+        val exclusions = buildRadioExclusions(seed)
+        radioRequestToken = endedToken
+        radioRequestItemId = endedItemId
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val result = source.getTrackRecommendations(
+                    provider = seed.provider,
+                    externalId = seed.externalId,
+                    limit = RADIO_RECOMMENDATION_LIMIT,
+                    exclude = exclusions,
+                    sessionId = sessionId
+                )
+                if (!isRadioRequestCurrent(requestGeneration, endedToken, endedItemId)) {
+                    return@launch
+                }
+                if (continueWithManualNextIfPresent(requestGeneration, endedToken, endedItemId)) {
+                    return@launch
+                }
+                when (result) {
+                    is ApiResult.Success -> {
+                        handleRadioRecommendations(
+                            response = result.data,
+                            seed = seed,
+                            requestGeneration = requestGeneration,
+                            endedToken = endedToken,
+                            endedItemId = endedItemId
+                        )
+                    }
+                    is ApiResult.HttpError -> {
+                        val message = when (result.code) {
+                            401 -> "Entre na sua conta para usar as recomendações automáticas."
+                            403 -> "Solicitação de recomendações não autorizada."
+                            503 -> "As fontes de recomendação estão temporariamente indisponíveis."
+                            else -> result.apiMessage?.takeIf { it.isNotBlank() }
+                                ?: "Não foi possível carregar as recomendações."
+                        }
+                        finishRadioAttempt(requestGeneration, message)
+                    }
+                    is ApiResult.Timeout -> {
+                        finishRadioAttempt(
+                            requestGeneration,
+                            "Tempo limite excedido ao buscar recomendações."
+                        )
+                    }
+                    is ApiResult.NetworkError -> {
+                        finishRadioAttempt(
+                            requestGeneration,
+                            "Sem conexão para buscar recomendações."
+                        )
+                    }
+                    is ApiResult.InvalidResponse -> {
+                        finishRadioAttempt(
+                            requestGeneration,
+                            "Não foi possível interpretar as recomendações."
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Falha de rede ou de resolução não trava nem dispara novas tentativas automáticas.
+                if (isRadioRequestCurrent(requestGeneration, endedToken, endedItemId)) {
+                    if (!continueWithManualNextIfPresent(requestGeneration, endedToken, endedItemId)) {
+                        finishRadioAttempt(
+                            requestGeneration,
+                            "Não foi possível buscar recomendações no momento."
+                        )
+                    }
+                }
+            }
+        }
+        radioRequestJob = job
+        job.start()
+        return true
+    }
+
+    private fun isRadioRequestCurrent(
+        generation: Long,
+        endedToken: Long,
+        endedItemId: String
+    ): Boolean {
+        if (generation != radioContinuationGeneration) return false
+        val state = mutableUiState.value
+        if (state.playbackSessionToken != endedToken) return false
+        if (state.currentItem?.itemId != endedItemId) return false
+        if (queue.currentItem?.itemId != endedItemId) return false
+        return true
+    }
+
+    private suspend fun handleRadioRecommendations(
+        response: TrackRadioResponse,
+        seed: RecommendationReference,
+        requestGeneration: Long,
+        endedToken: Long,
+        endedItemId: String
+    ) {
+        if (!isRadioRequestCurrent(requestGeneration, endedToken, endedItemId)) return
+        if (continueWithManualNextIfPresent(requestGeneration, endedToken, endedItemId)) return
+        if (response.temporarilyUnavailable && response.recommendations.isEmpty()) {
+            finishRadioAttempt(
+                requestGeneration,
+                "As fontes de recomendação estão temporariamente indisponíveis."
+            )
+            return
+        }
+
+        val seedKey = seed.key
+        val existingQueueKeys = queue.items.mapNotNull { it.recommendationReference()?.key }.toSet()
+        val seenInResponse = HashSet<String>()
+        val resolvedItems = mutableListOf<PlaybackQueueItem>()
+        val deliveredKeys = mutableListOf<String>()
+        val rejectedKeys = mutableListOf<String>()
+        var stopResolution = false
+
+        for (candidate in response.recommendations) {
+            if (!isRadioRequestCurrent(requestGeneration, endedToken, endedItemId)) return
+            if (!candidate.isUsableRecommendation()) continue
+            val key = candidate.recommendationReference()?.key ?: continue
+            if (!seenInResponse.add(key)) continue
+            if (key == seedKey) continue
+            if (key in existingQueueKeys) continue
+            if (recentPlayedKeys.contains(key) ||
+                recentDeliveredKeys.contains(key) ||
+                recentRejectedKeys.contains(key)
+            ) {
+                continue
+            }
+
+            var capturedMedia: PlaybackMediaItem? = null
+            val resolution = try {
+                catalogCoordinator.select(candidate) { media ->
+                    capturedMedia = media
+                    true
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                stopResolution = true
+                break
+            }
+            if (!isRadioRequestCurrent(requestGeneration, endedToken, endedItemId)) return
+
+            when (resolution) {
+                is CatalogPlaybackResult.Started -> {
+                    val media = capturedMedia
+                    val item = if (media == null) {
+                        null
+                    } else {
+                        runCatching {
+                            PlaybackQueueItem.Media3(
+                                media = media,
+                                origin = PlaybackQueueOrigin.RECOMMENDED
+                            )
+                        }.getOrNull()
+                    }
+                    if (item == null) {
+                        rejectedKeys += key
+                    } else {
+                        resolvedItems += item
+                        deliveredKeys += key
+                    }
+                }
+                is CatalogPlaybackResult.EmbedOnly -> {
+                    val item = runCatching {
+                        PlaybackQueueItem.YouTube(
+                            track = resolution.track,
+                            origin = PlaybackQueueOrigin.RECOMMENDED
+                        )
+                    }.getOrNull()
+                    if (item == null) {
+                        rejectedKeys += key
+                    } else {
+                        resolvedItems += item
+                        deliveredKeys += key
+                    }
+                }
+                is CatalogPlaybackResult.Unavailable -> rejectedKeys += key
+                is CatalogPlaybackResult.Failed -> when (resolution.kind) {
+                    CatalogPlaybackResult.FailureKind.INVALID_RESPONSE,
+                    CatalogPlaybackResult.FailureKind.INVALID_TRACK -> rejectedKeys += key
+                    else -> stopResolution = true
+                }
+                CatalogPlaybackResult.Superseded -> return
+            }
+            if (stopResolution) break
+        }
+
+        if (!isRadioRequestCurrent(requestGeneration, endedToken, endedItemId)) return
+        if (continueWithManualNextIfPresent(requestGeneration, endedToken, endedItemId)) return
+        if (response.sessionId.isNotBlank()) radioSessionId = response.sessionId
+        deliveredKeys.forEach { rememberRadioKey(recentDeliveredKeys, it) }
+        rejectedKeys.forEach { rememberRadioKey(recentRejectedKeys, it) }
+        if (resolvedItems.isEmpty()) {
+            finishRadioAttempt(requestGeneration)
+            return
+        }
+
+        val firstNewIndex = queue.size
+        resolvedItems.forEach { queue.insert(queue.size, it) }
+        finishRadioAttempt(requestGeneration)
+        cancelPendingCatalogSelection()
+        startQueueItem(firstNewIndex)
+    }
+
+    private fun continueWithManualNextIfPresent(
+        requestGeneration: Long,
+        endedToken: Long,
+        endedItemId: String
+    ): Boolean {
+        if (!isRadioRequestCurrent(requestGeneration, endedToken, endedItemId)) return false
+        val nextIndex = queue.currentIndex + 1
+        if (nextIndex !in queue.items.indices) return false
+        finishRadioAttempt(requestGeneration)
+        cancelPendingCatalogSelection()
+        startQueueItem(nextIndex)
+        return true
+    }
+
+    private fun buildRadioExclusions(seed: RecommendationReference): List<String> {
+        val keys = LinkedHashSet<String>()
+        keys += seed.key
+        queue.items.forEach { item ->
+            item.recommendationReference()?.let { keys += it.key }
+        }
+        val recentKeys = buildList {
+            addAll(recentPlayedKeys)
+            addAll(recentDeliveredKeys)
+            addAll(recentRejectedKeys)
+        }
+        for (key in recentKeys) {
+            if (keys.size >= RADIO_MAX_EXCLUSIONS) break
+            keys += key
+        }
+        return keys.toList()
+    }
+
+    private fun rememberRadioKey(set: LinkedHashSet<String>, key: String) {
+        set.remove(key)
+        set.add(key)
+        while (set.size > RADIO_RECENT_KEY_LIMIT) {
+            val iterator = set.iterator()
+            if (!iterator.hasNext()) break
+            iterator.next()
+            iterator.remove()
+        }
     }
 
     private fun publishQueueState() {
@@ -801,6 +1172,8 @@ class PlaybackSessionCoordinator(
     }
 
     private fun stopAllPlaybackAndReset(clearFullPlayer: Boolean) {
+        cancelPendingRadio()
+        radioSessionId = null
         val token = ++playbackSequence
         youTubeEndedArmed = false
         media3EndedArmed = false
@@ -844,5 +1217,11 @@ class PlaybackSessionCoordinator(
                 onYouTubeAdapterChanged(null)
             }
         }
+    }
+
+    private companion object {
+        const val RADIO_RECOMMENDATION_LIMIT = 20
+        const val RADIO_RECENT_KEY_LIMIT = 100
+        const val RADIO_MAX_EXCLUSIONS = 150
     }
 }

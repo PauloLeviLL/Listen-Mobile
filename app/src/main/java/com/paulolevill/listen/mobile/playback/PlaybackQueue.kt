@@ -1,5 +1,11 @@
 package com.paulolevill.listen.mobile.playback
 
+/** Origem da ocorrência na fila: escolhida pelo usuário ou acrescentada pelo rádio de recomendações. */
+enum class PlaybackQueueOrigin {
+    MANUAL,
+    RECOMMENDED
+}
+
 /**
  * Item da fila global do Listen.
  *
@@ -13,6 +19,7 @@ sealed interface PlaybackQueueItem {
     val itemId: String
     val mediaId: String
     val modality: PlaybackModality
+    val origin: PlaybackQueueOrigin
     val title: String?
     val artist: String?
     val album: String?
@@ -21,7 +28,8 @@ sealed interface PlaybackQueueItem {
 
     data class Media3(
         val media: PlaybackMediaItem,
-        override val itemId: String = media.mediaId
+        override val itemId: String = media.mediaId,
+        override val origin: PlaybackQueueOrigin = PlaybackQueueOrigin.MANUAL
     ) : PlaybackQueueItem {
         init {
             require(itemId.isNotBlank()) { "A identidade da ocorrência na fila é obrigatória." }
@@ -43,7 +51,8 @@ sealed interface PlaybackQueueItem {
 
     data class YouTube(
         val track: YouTubeEmbedTrack,
-        override val itemId: String = track.mediaId
+        override val itemId: String = track.mediaId,
+        override val origin: PlaybackQueueOrigin = PlaybackQueueOrigin.MANUAL
     ) : PlaybackQueueItem {
         init {
             require(itemId.isNotBlank()) { "A identidade da ocorrência na fila é obrigatória." }

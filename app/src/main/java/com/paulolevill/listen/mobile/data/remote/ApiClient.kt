@@ -41,7 +41,17 @@ object ApiClient {
         createApi(BuildConfig.LISTEN_API_BASE_URL)
     }
 
-    fun createApi(baseUrl: String): ListenApi {
+    val recommendationsApi: TrackRecommendationsApi by lazy {
+        createRecommendationsApi(BuildConfig.LISTEN_API_BASE_URL)
+    }
+
+    fun createApi(baseUrl: String): ListenApi =
+        createRetrofit(baseUrl).create(ListenApi::class.java)
+
+    fun createRecommendationsApi(baseUrl: String): TrackRecommendationsApi =
+        createRetrofit(baseUrl).create(TrackRecommendationsApi::class.java)
+
+    private fun createRetrofit(baseUrl: String): Retrofit {
         val normalizedBaseUrl = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
 
         return Retrofit.Builder()
@@ -49,7 +59,6 @@ object ApiClient {
             .client(okHttpClient)
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
-            .create(ListenApi::class.java)
     }
 
     suspend fun checkHealth(api: ListenApi = this.api): ApiResult<HealthResponse> {

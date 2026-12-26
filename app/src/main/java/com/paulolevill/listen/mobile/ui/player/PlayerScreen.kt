@@ -63,6 +63,7 @@ import com.paulolevill.listen.mobile.data.playlist.SharedPreferencesPlaylistCove
 import com.paulolevill.listen.mobile.data.remote.ApiClient
 import com.paulolevill.listen.mobile.data.remote.PlaybackResolutionRepository
 import com.paulolevill.listen.mobile.data.remote.TrackLyricsRepository
+import com.paulolevill.listen.mobile.data.remote.TrackRecommendationsRepository
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
 import com.paulolevill.listen.mobile.data.remote.toCatalogTrack
 import com.paulolevill.listen.mobile.playback.ActivePlaybackModality
@@ -163,6 +164,9 @@ fun PlayerScreen(
     val catalogPlaybackCoordinator = remember {
         CatalogPlaybackCoordinator(PlaybackResolutionRepository()::resolvePlayback)
     }
+    val trackRecommendationsRepository = remember {
+        TrackRecommendationsRepository()
+    }
 
     val lyricsScope = rememberCoroutineScope()
     val lyricsCoordinator = remember(lyricsScope) {
@@ -244,6 +248,10 @@ fun PlayerScreen(
             },
             onQueueChanged = { items, currentIndex ->
                 YouTubePlaybackBridge.updateQueue(items, currentIndex)
+            },
+            recommendationsSource = trackRecommendationsRepository,
+            onRadioFeedback = { message ->
+                showWriteError(message)
             }
         )
     }

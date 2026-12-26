@@ -135,14 +135,11 @@ class PlaybackSessionCoordinatorQueueTest {
     fun nextAndPreviousNavigateMixedQueueAndRespectBoundaries() = runTest {
         val h = Harness(this)
         try {
-            assertTrue(
-                h.coordinator.setQueue(
-                    listOf(media3Item("m1"), youtubeItem("y2"), media3Item("m3")),
-                    startIndex = 0
-                )
-            )
+            assertTrue(h.coordinator.setQueue(listOf(media3Item("m1"), youtubeItem("y2"), media3Item("m3")), startIndex = 0))
             advanceUntilIdle()
-            assertFalse(h.coordinator.skipToPrevious())
+            assertTrue(h.coordinator.skipToPrevious())
+            assertEquals(listOf(0L), h.media3.seekCalls)
+            assertEquals("m1", h.coordinator.currentItem()?.mediaId)
 
             assertTrue(h.coordinator.skipToNext())
             advanceUntilIdle()
@@ -161,7 +158,9 @@ class PlaybackSessionCoordinatorQueueTest {
             assertTrue(h.coordinator.skipToPrevious())
             advanceUntilIdle()
             assertEquals("m1", h.coordinator.currentItem()?.mediaId)
-            assertFalse(h.coordinator.skipToPrevious())
+            assertTrue(h.coordinator.skipToPrevious())
+            assertEquals(listOf(0L, 0L), h.media3.seekCalls)
+            assertEquals("m1", h.coordinator.currentItem()?.mediaId)
             assertNoConcurrentPlayback(h)
         } finally {
             h.coordinator.release()
