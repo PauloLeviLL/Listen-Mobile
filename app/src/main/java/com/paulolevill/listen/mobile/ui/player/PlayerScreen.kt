@@ -558,6 +558,22 @@ fun PlayerScreen(
             playbackSessionCoordinator.openFullPlayer()
         },
 
+        onSkipPrevious = {
+            if (sessionUiState.currentItem != null) {
+                playbackSessionCoordinator.skipToPrevious()
+            } else {
+                controller?.skipToPrevious()
+            }
+        },
+
+        onSkipNext = {
+            if (sessionUiState.currentItem != null) {
+                playbackSessionCoordinator.skipToNext()
+            } else {
+                controller?.skipToNext()
+            }
+        },
+
         selectedPlaylist = selectedPlaylist.value,
 
         onPlaylistClick = { playlist ->

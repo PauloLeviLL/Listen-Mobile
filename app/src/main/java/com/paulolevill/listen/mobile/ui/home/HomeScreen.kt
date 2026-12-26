@@ -131,6 +131,8 @@ fun HomeScreen(
     onPlayRecommendations: () -> Unit,
     onPlayPause: () -> Unit,
     onMiniPlayerClick: () -> Unit,
+    onSkipPrevious: () -> Unit = {},
+    onSkipNext: () -> Unit = {},
     selectedPlaylist: Playlist? = null,
     onPlaylistClick: (Playlist) -> Unit = {},
     onPlaylistBack: () -> Unit = {},
@@ -683,7 +685,11 @@ fun HomeScreen(
                                     activeQueueItem is PlaybackQueueItem.YouTube -> {
                                         YouTubeMiniPlayer(
                                             track = activeQueueItem.track,
-                                            onClick = onMiniPlayerClick
+                                            onClick = onMiniPlayerClick,
+                                            isPlaying = isQueuePlaying,
+                                            onPlayPause = onPlayPause,
+                                            onSkipPrevious = onSkipPrevious,
+                                            onSkipNext = onSkipNext
                                         )
                                     }
                                     activeQueueItem != null -> {
@@ -695,13 +701,19 @@ fun HomeScreen(
                                             positionMs = queuePositionMs,
                                             durationMs = queueDurationMs ?: activeQueueItem.durationMs,
                                             onPlayPause = onPlayPause,
-                                            onClick = onMiniPlayerClick
+                                            onClick = onMiniPlayerClick,
+                                            onSkipPrevious = onSkipPrevious,
+                                            onSkipNext = onSkipNext
                                         )
                                     }
                                     activeYouTubeTrack != null -> {
                                         YouTubeMiniPlayer(
                                             track = activeYouTubeTrack,
-                                            onClick = onMiniPlayerClick
+                                            onClick = onMiniPlayerClick,
+                                            isPlaying = isQueuePlaying,
+                                            onPlayPause = onPlayPause,
+                                            onSkipPrevious = onSkipPrevious,
+                                            onSkipNext = onSkipNext
                                         )
                                     }
                                     currentController != null &&
@@ -710,7 +722,9 @@ fun HomeScreen(
                                         MiniPlayer(
                                             controller = currentController,
                                             onPlayPause = onPlayPause,
-                                            onClick = onMiniPlayerClick
+                                            onClick = onMiniPlayerClick,
+                                            onSkipPrevious = onSkipPrevious,
+                                            onSkipNext = onSkipNext
                                         )
                                     }
                                 }

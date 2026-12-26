@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -37,6 +40,8 @@ fun MiniPlayer(
     controller: PlaybackController,
     onPlayPause: () -> Unit,
     onClick: () -> Unit,
+    onSkipPrevious: () -> Unit = {},
+    onSkipNext: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val position = controller.currentPosition.value
@@ -48,6 +53,8 @@ fun MiniPlayer(
         isPlaying = controller.isPlaying.value,
         progress = if (duration > 0L) position.toFloat() / duration.toFloat() else 0f,
         onPlayPause = onPlayPause,
+        onSkipPrevious = onSkipPrevious,
+        onSkipNext = onSkipNext,
         onClick = onClick,
         modifier = modifier
     )
@@ -63,6 +70,8 @@ fun QueueMiniPlayer(
     durationMs: Long?,
     onPlayPause: () -> Unit,
     onClick: () -> Unit,
+    onSkipPrevious: () -> Unit = {},
+    onSkipNext: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val progress = if (durationMs != null && durationMs > 0L && positionMs != null) {
@@ -77,6 +86,8 @@ fun QueueMiniPlayer(
         isPlaying = isPlaying,
         progress = progress,
         onPlayPause = onPlayPause,
+        onSkipPrevious = onSkipPrevious,
+        onSkipNext = onSkipNext,
         onClick = onClick,
         modifier = modifier
     )
@@ -90,6 +101,8 @@ private fun MiniPlayerContent(
     isPlaying: Boolean,
     progress: Float,
     onPlayPause: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onSkipNext: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -151,30 +164,12 @@ private fun MiniPlayerContent(
                 )
             }
 
-            IconButton(
-                onClick = onPlayPause,
-                modifier = Modifier.size(38.dp),
-                interactionSource = remember {
-                    MutableInteractionSource()
-                }
-            ) {
-                Icon(
-                    painter = painterResource(
-                        id = if (isPlaying) {
-                            R.drawable.ic_pause
-                        } else {
-                            R.drawable.ic_play
-                        }
-                    ),
-                    contentDescription = if (isPlaying) {
-                        "Pausar"
-                    } else {
-                        "Reproduzir"
-                    },
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            MiniPlayerTransportControls(
+                isPlaying = isPlaying,
+                onPlayPause = onPlayPause,
+                onSkipPrevious = onSkipPrevious,
+                onSkipNext = onSkipNext
+            )
         }
 
         Box(
@@ -197,6 +192,10 @@ private fun MiniPlayerContent(
 fun YouTubeMiniPlayer(
     track: YouTubeEmbedTrack,
     onClick: () -> Unit,
+    isPlaying: Boolean = false,
+    onPlayPause: () -> Unit = {},
+    onSkipPrevious: () -> Unit = {},
+    onSkipNext: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val title = track.title.orEmpty().ifBlank { "Faixa sem título" }
@@ -260,6 +259,82 @@ fun YouTubeMiniPlayer(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+
+            MiniPlayerTransportControls(
+                isPlaying = isPlaying,
+                onPlayPause = onPlayPause,
+                onSkipPrevious = onSkipPrevious,
+                onSkipNext = onSkipNext
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayerTransportControls(
+    isPlaying: Boolean,
+    onPlayPause: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onSkipNext: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(
+            onClick = onSkipPrevious,
+            modifier = Modifier.size(38.dp),
+            interactionSource = remember {
+                MutableInteractionSource()
+            }
+        ) {
+            Icon(
+                imageVector = Icons.Default.SkipPrevious,
+                contentDescription = "Faixa anterior",
+                tint = Color.White,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+
+        IconButton(
+            onClick = onPlayPause,
+            modifier = Modifier.size(38.dp),
+            interactionSource = remember {
+                MutableInteractionSource()
+            }
+        ) {
+            Icon(
+                painter = painterResource(
+                    id = if (isPlaying) {
+                        R.drawable.ic_pause
+                    } else {
+                        R.drawable.ic_play
+                    }
+                ),
+                contentDescription = if (isPlaying) {
+                    "Pausar"
+                } else {
+                    "Reproduzir"
+                },
+                tint = Color.White,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+
+        IconButton(
+            onClick = onSkipNext,
+            modifier = Modifier.size(38.dp),
+            interactionSource = remember {
+                MutableInteractionSource()
+            }
+        ) {
+            Icon(
+                imageVector = Icons.Default.SkipNext,
+                contentDescription = "Próxima faixa",
+                tint = Color.White,
+                modifier = Modifier.size(22.dp)
+            )
         }
     }
 }
