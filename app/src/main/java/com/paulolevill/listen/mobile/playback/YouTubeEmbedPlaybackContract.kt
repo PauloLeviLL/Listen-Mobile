@@ -135,5 +135,8 @@ interface YouTubeEmbedPlaybackAdapter {
 
     suspend fun seekTo(positionMs: Long)
 
+    /** Invalida comandos pendentes da faixa anterior ao selecionar uma nova faixa. */
+    fun invalidatePendingCommands() {}
+
     fun release()
 }

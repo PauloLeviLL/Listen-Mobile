@@ -80,6 +80,9 @@
         var ready = false;
         var events = [];
         var active = { generation: 0, mediaId: null, videoId: null };
+        var activeStartSeconds = 0;
+        var activeVideoLoaded = false;
+        var pendingPlay = null;
 
         function enqueue(kind, value) {
             events.push({
@@ -96,38 +99,129 @@
             if (!player) return null;
             try {
                 var url = new URL(player.getVideoUrl());
-                return url.searchParams.get('v') || url.pathname.split('/').filter(Boolean).pop() || null;
+                var id = url.searchParams.get('v');
+                if (!id) {
+                    var parts = url.pathname.split('/').filter(Boolean);
+                    if (parts.length > 1 &&
+                        (parts[0] === 'embed' || parts[0] === 'shorts' || parts[0] === 'live')
+                    ) {
+                        id = parts[1];
+                    }
+                }
+                return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
             } catch (_) {
                 return null;
             }
         }
 
         function eventMatchesActiveVideo() {
+            if (!active.videoId) return false;
             var observed = currentVideoId();
-            return !active.videoId || !observed || observed === active.videoId;
+            return observed !== null && observed === active.videoId;
+        }
+
+        function playerState() {
+            if (!player) return -1;
+            try {
+                var state = Number(player.getPlayerState());
+                return Number.isFinite(state) ? state : -1;
+            } catch (_) {
+                return -1;
+            }
+        }
+
+        function executePendingPlay() {
+            if (!pendingPlay || !ready || !player) return false;
+            if (pendingPlay.generation !== active.generation ||
+                pendingPlay.mediaId !== active.mediaId ||
+                !active.videoId
+            ) {
+                pendingPlay = null;
+                return false;
+            }
+            try {
+                var state = playerState();
+                var observed = currentVideoId();
+                var shouldLoad = !pendingPlay.loaded && (
+                    state === -1 || state === 0 || state === 5 ||
+                    (observed !== null && observed !== active.videoId)
+                );
+                if (shouldLoad) {
+                    pendingPlay.loaded = true;
+                    activeVideoLoaded = true;
+                    player.loadVideoById({
+                        videoId: active.videoId,
+                        startSeconds: pendingPlay.startSeconds
+                    });
+                }
+                player.playVideo();
+                return true;
+            } catch (_) {
+                pendingPlay.loaded = false;
+                return false;
+            }
         }
 
         window.ListenYouTube = {
             loadTrack: function (generation, mediaId, videoId, startSeconds) {
-                if (!ready || !player || !videoId) return false;
+                if (!videoId) return false;
                 active = { generation: generation, mediaId: mediaId, videoId: videoId };
+                activeStartSeconds = Math.max(0, Number(startSeconds) || 0);
+                activeVideoLoaded = false;
+                pendingPlay = null;
                 events = [];
-                player.cueVideoById({ videoId: videoId, startSeconds: Math.max(0, startSeconds || 0) });
-                return true;
+                if (!ready || !player) return true;
+                try {
+                    activeVideoLoaded = true;
+                    player.cueVideoById({
+                        videoId: videoId,
+                        startSeconds: activeStartSeconds
+                    });
+                    return true;
+                } catch (_) {
+                    return false;
+                }
             },
             play: function (generation, mediaId) {
-                if (!ready || !player || generation !== active.generation || mediaId !== active.mediaId) return false;
-                player.playVideo();
-                return true;
+                if (!active.videoId ||
+                    generation !== active.generation ||
+                    mediaId !== active.mediaId
+                ) return false;
+                if (!pendingPlay ||
+                    pendingPlay.generation !== generation ||
+                    pendingPlay.mediaId !== mediaId
+                ) {
+                    pendingPlay = {
+                        generation: generation,
+                        mediaId: mediaId,
+                        startSeconds: activeStartSeconds,
+                        loaded: false
+                    };
+                } else if (!pendingPlay.loaded) {
+                    pendingPlay.startSeconds = activeStartSeconds;
+                }
+                if (!ready || !player) return true;
+                return executePendingPlay();
             },
             pause: function (generation, mediaId) {
-                if (!ready || !player || generation !== active.generation || mediaId !== active.mediaId) return false;
+                if (generation !== active.generation || mediaId !== active.mediaId) return false;
+                pendingPlay = null;
+                if (!ready || !player) return false;
                 player.pauseVideo();
                 return true;
             },
             seekTo: function (generation, mediaId, seconds) {
-                if (!ready || !player || generation !== active.generation || mediaId !== active.mediaId) return false;
-                player.seekTo(Math.max(0, seconds || 0), true);
+                if (generation !== active.generation || mediaId !== active.mediaId) return false;
+                activeStartSeconds = Math.max(0, Number(seconds) || 0);
+                if (pendingPlay &&
+                    pendingPlay.generation === generation &&
+                    pendingPlay.mediaId === mediaId &&
+                    !pendingPlay.loaded
+                ) {
+                    pendingPlay.startSeconds = activeStartSeconds;
+                }
+                if (!ready || !player) return false;
+                player.seekTo(activeStartSeconds, true);
                 return true;
             },
             snapshot: function () {
@@ -135,10 +229,13 @@
                 var duration = null;
                 if (ready && player && active.mediaId) {
                     try {
-                        var currentPosition = Number(player.getCurrentTime());
-                        var currentDuration = Number(player.getDuration());
-                        if (Number.isFinite(currentPosition) && currentPosition >= 0) position = currentPosition;
-                        if (Number.isFinite(currentDuration) && currentDuration > 0) duration = currentDuration;
+                        var observed = currentVideoId();
+                        if (observed === active.videoId) {
+                            var currentPosition = Number(player.getCurrentTime());
+                            var currentDuration = Number(player.getDuration());
+                            if (Number.isFinite(currentPosition) && currentPosition >= 0) position = currentPosition;
+                            if (Number.isFinite(currentDuration) && currentDuration > 0) duration = currentDuration;
+                        }
                     } catch (_) { }
                 }
                 return {
@@ -158,6 +255,9 @@
                 ready = false;
                 events = [];
                 active = { generation: 0, mediaId: null, videoId: null };
+                activeStartSeconds = 0;
+                activeVideoLoaded = false;
+                pendingPlay = null;
             }
         };
 
@@ -177,15 +277,40 @@
                     onReady: function () {
                         ready = true;
                         enqueue('ready', null);
+                        if (active.videoId && !activeVideoLoaded) {
+                            activeVideoLoaded = true;
+                            if (!pendingPlay) {
+                                try {
+                                    player.cueVideoById({
+                                        videoId: active.videoId,
+                                        startSeconds: activeStartSeconds
+                                    });
+                                } catch (_) { }
+                            }
+                        }
+                        executePendingPlay();
                     },
                     onStateChange: function (event) {
-                        if (eventMatchesActiveVideo()) enqueue('state', event.data);
+                        if (eventMatchesActiveVideo()) {
+                            enqueue('state', event.data);
+                            if (event.data === 1) {
+                                pendingPlay = null;
+                            } else if (event.data === 5 && pendingPlay) {
+                                executePendingPlay();
+                            }
+                        }
                     },
                     onError: function (event) {
-                        if (eventMatchesActiveVideo()) enqueue('error', event.data);
+                        if (eventMatchesActiveVideo()) {
+                            pendingPlay = null;
+                            enqueue('error', event.data);
+                        }
                     },
                     onAutoplayBlocked: function () {
-                        if (eventMatchesActiveVideo()) enqueue('autoplayBlocked', null);
+                        if (eventMatchesActiveVideo()) {
+                            pendingPlay = null;
+                            enqueue('autoplayBlocked', null);
+                        }
                     }
                 }
             });

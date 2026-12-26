@@ -52,6 +52,31 @@ internal class YouTubeEmbedEventGate {
             event.videoId == current.videoId
     }
 
+    /**
+     * Valida a identidade do snapshot antes de processar seus eventos.
+     * Durante a inicialização da página o HTML ainda não possui faixa ativa
+     * (geração 0 e ids nulos); depois de carregar uma faixa, todos os campos
+     * precisam pertencer à geração e à mídia atuais.
+     */
+    fun acceptsSnapshot(
+        snapshotGeneration: Long,
+        snapshotMediaId: String?,
+        snapshotVideoId: String?
+    ): Boolean {
+        if (isReleased) return false
+        val current = track
+        if (current == null) {
+            return !isReady &&
+                snapshotGeneration == 0L &&
+                snapshotMediaId == null &&
+                snapshotVideoId == null
+        }
+        return isReady &&
+            snapshotGeneration == generation &&
+            snapshotMediaId == current.mediaId &&
+            snapshotVideoId == current.videoId
+    }
+
     fun canSendCommand(): Boolean = isReady && !isReleased
 
     fun release() {
@@ -60,6 +85,150 @@ internal class YouTubeEmbedEventGate {
         track = null
         generation += 1L
     }
+}
+
+/**
+ * Intenções de comando recebidas antes de o adaptador estar pronto.
+ * Play/pause e seek são coalescidos pelo último valor, vinculados à geração e
+ * à mídia da faixa quando ela começa e invalidados se a faixa mudar.
+ */
+internal data class YouTubeEmbedPendingCommand(
+    val generation: Long? = null,
+    val mediaId: String? = null,
+    val videoId: String? = null,
+    val playWhenReady: Boolean? = null,
+    val seekPositionMs: Long? = null
+) {
+    val hasCommand: Boolean
+        get() = playWhenReady != null || seekPositionMs != null
+}
+
+internal class YouTubeEmbedPendingCommands {
+    private var command = YouTubeEmbedPendingCommand()
+
+    fun setPlayWhenReady(
+        value: Boolean,
+        generation: Long? = null,
+        mediaId: String? = null,
+        videoId: String? = null
+    ) {
+        command = aligned(generation, mediaId, videoId).copy(playWhenReady = value)
+    }
+
+    fun setSeek(
+        positionMs: Long,
+        generation: Long? = null,
+        mediaId: String? = null,
+        videoId: String? = null
+    ) {
+        command = aligned(generation, mediaId, videoId).copy(seekPositionMs = positionMs)
+    }
+
+    fun bindTrack(generation: Long, mediaId: String, videoId: String): YouTubeEmbedPendingCommand {
+        val current = command
+        if (current.generation != null && !sameIdentity(current, generation, mediaId, videoId)) {
+            command = YouTubeEmbedPendingCommand()
+            return command
+        }
+        command = current.copy(
+            generation = generation,
+            mediaId = mediaId,
+            videoId = videoId
+        )
+        return command
+    }
+
+    fun take(generation: Long, mediaId: String, videoId: String): YouTubeEmbedPendingCommand? {
+        val current = command
+        if (!current.hasCommand) return null
+        if (current.generation != null && !sameIdentity(current, generation, mediaId, videoId)) {
+            command = YouTubeEmbedPendingCommand()
+            return null
+        }
+        command = YouTubeEmbedPendingCommand()
+        return current.copy(
+            generation = generation,
+            mediaId = mediaId,
+            videoId = videoId
+        )
+    }
+
+    /** Invalida comandos já vinculados a uma faixa anterior, preservando os da inicialização corrente. */
+    fun invalidateBound() {
+        if (command.generation != null) command = YouTubeEmbedPendingCommand()
+    }
+
+    fun clear() {
+        command = YouTubeEmbedPendingCommand()
+    }
+
+    private fun aligned(
+        generation: Long?,
+        mediaId: String?,
+        videoId: String?
+    ): YouTubeEmbedPendingCommand {
+        val current = command
+        if (!sameIdentity(current, generation, mediaId, videoId)) {
+            return YouTubeEmbedPendingCommand(generation, mediaId, videoId)
+        }
+        return current
+    }
+
+    private fun sameIdentity(
+        command: YouTubeEmbedPendingCommand,
+        generation: Long?,
+        mediaId: String?,
+        videoId: String?
+    ): Boolean = command.generation == generation &&
+        command.mediaId == mediaId &&
+        command.videoId == videoId
+}
+
+/** Indica se a sessão Media3 deve se apresentar como tocando com base no estado real do embed. */
+internal fun isYouTubeSessionPlayWhenReady(
+    playback: YouTubeEmbedPlaybackState?,
+    playWhenReadyIntent: Boolean
+): Boolean = when (playback?.status) {
+    YouTubeEmbedPlaybackStatus.PLAYING,
+    YouTubeEmbedPlaybackStatus.BUFFERING -> true
+
+    YouTubeEmbedPlaybackStatus.INITIALIZING -> false
+
+    YouTubeEmbedPlaybackStatus.LOADING ->
+        playWhenReadyIntent && playback.track != null
+
+    YouTubeEmbedPlaybackStatus.UNINITIALIZED,
+    YouTubeEmbedPlaybackStatus.READY,
+    YouTubeEmbedPlaybackStatus.PAUSED,
+    YouTubeEmbedPlaybackStatus.ENDED,
+    YouTubeEmbedPlaybackStatus.ERROR,
+    YouTubeEmbedPlaybackStatus.UNAVAILABLE,
+    YouTubeEmbedPlaybackStatus.EMBED_DISABLED,
+    YouTubeEmbedPlaybackStatus.PROGRAMMATIC_PLAYBACK_BLOCKED,
+    null -> false
+}
+
+/** Sincroniza a intenção da MediaSession quando o estado real do adaptador muda. */
+internal fun syncYouTubePlayWhenReadyIntent(
+    currentIntent: Boolean,
+    state: YouTubeEmbedPlaybackState?
+): Boolean = when (state?.status) {
+    YouTubeEmbedPlaybackStatus.PLAYING,
+    YouTubeEmbedPlaybackStatus.BUFFERING -> true
+
+    YouTubeEmbedPlaybackStatus.INITIALIZING -> false
+
+    YouTubeEmbedPlaybackStatus.LOADING -> currentIntent
+
+    YouTubeEmbedPlaybackStatus.UNINITIALIZED,
+    YouTubeEmbedPlaybackStatus.READY,
+    YouTubeEmbedPlaybackStatus.PAUSED,
+    YouTubeEmbedPlaybackStatus.ENDED,
+    YouTubeEmbedPlaybackStatus.ERROR,
+    YouTubeEmbedPlaybackStatus.UNAVAILABLE,
+    YouTubeEmbedPlaybackStatus.EMBED_DISABLED,
+    YouTubeEmbedPlaybackStatus.PROGRAMMATIC_PLAYBACK_BLOCKED,
+    null -> false
 }
 
 internal sealed interface YouTubeEmbedInitializationResult {

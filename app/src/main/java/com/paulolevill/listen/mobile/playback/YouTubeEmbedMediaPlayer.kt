@@ -62,9 +62,10 @@ class YouTubeEmbedMediaPlayer(
         if (nextAdapter != null) {
             adapterJob = scope.launch {
                 nextAdapter.state.collect { state ->
-                    if (state.status in PLAY_INTENT_CLEAR_STATUSES) {
-                        playWhenReadyIntent = false
-                    }
+                    playWhenReadyIntent = syncYouTubePlayWhenReadyIntent(
+                        playWhenReadyIntent,
+                        state
+                    )
                     invalidateState()
                 }
             }
@@ -139,7 +140,7 @@ class YouTubeEmbedMediaPlayer(
         val stateBuilder = State.Builder()
             .setAvailableCommands(AVAILABLE_COMMANDS)
             .setPlayWhenReady(
-                isPlayWhenReady(playback?.status),
+                isYouTubeSessionPlayWhenReady(playback, playWhenReadyIntent),
                 Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
             )
             .setPlaybackState(mapPlaybackState(playback?.status))
@@ -162,14 +163,22 @@ class YouTubeEmbedMediaPlayer(
     }
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
-        playWhenReadyIntent = playWhenReady
         val currentAdapter = adapter
-        if (currentAdapter != null) {
-            scope.launch {
-                try {
-                    if (playWhenReady) currentAdapter.play() else currentAdapter.pause()
-                } catch (_: Exception) {
-                    Unit
+        if (currentAdapter == null) {
+            playWhenReadyIntent = false
+            invalidateState()
+            return Futures.immediateVoidFuture()
+        }
+        playWhenReadyIntent = playWhenReady
+        scope.launch {
+            try {
+                if (playWhenReady) currentAdapter.play() else currentAdapter.pause()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (playWhenReady && adapter === currentAdapter) {
+                    playWhenReadyIntent = false
+                    invalidateState()
                 }
             }
         }
@@ -244,11 +253,6 @@ class YouTubeEmbedMediaPlayer(
         adapter = null
         return Futures.immediateVoidFuture()
     }
-
-    private fun isPlayWhenReady(status: YouTubeEmbedPlaybackStatus?): Boolean =
-        playWhenReadyIntent ||
-            status == YouTubeEmbedPlaybackStatus.PLAYING ||
-            status == YouTubeEmbedPlaybackStatus.BUFFERING
 
     private fun mapPlaybackState(status: YouTubeEmbedPlaybackStatus?): Int = when (status) {
         null,
@@ -325,14 +329,5 @@ class YouTubeEmbedMediaPlayer(
             .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
             .add(Player.COMMAND_SET_VOLUME)
             .build()
-
-        val PLAY_INTENT_CLEAR_STATUSES = setOf(
-            YouTubeEmbedPlaybackStatus.PAUSED,
-            YouTubeEmbedPlaybackStatus.ENDED,
-            YouTubeEmbedPlaybackStatus.ERROR,
-            YouTubeEmbedPlaybackStatus.UNAVAILABLE,
-            YouTubeEmbedPlaybackStatus.EMBED_DISABLED,
-            YouTubeEmbedPlaybackStatus.PROGRAMMATIC_PLAYBACK_BLOCKED
-        )
     }
 }
