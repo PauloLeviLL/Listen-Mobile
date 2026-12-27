@@ -1,4 +1,3 @@
-
 package com.paulolevill.listen.mobile.ui.home.components
 
 import androidx.compose.foundation.Image
@@ -8,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.SubcomposeAsyncImage
 
 data class RecommendedAlbumUi(
     val id: String,
@@ -60,11 +61,12 @@ fun RecommendedAlbumCard(
                 .background(Color(0xFF222226)),
             contentAlignment = Alignment.Center
         ) {
-            if (album.cover != null) {
-                Image(
-                    painter = album.cover,
+            val artworkModel = album.artworkUrl.trim().takeIf { it.isNotEmpty() }
+            if (artworkModel != null) {
+                SubcomposeAsyncImage(
+                    model = artworkModel,
                     contentDescription = "Capa do álbum ${album.title}",
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
                 )
             } else {

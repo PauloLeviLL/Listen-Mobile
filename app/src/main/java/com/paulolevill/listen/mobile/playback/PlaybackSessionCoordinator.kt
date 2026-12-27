@@ -115,6 +115,78 @@ class PlaybackSessionCoordinator(
     private val recentDeliveredKeys = LinkedHashSet<String>()
     private val recentRejectedKeys = LinkedHashSet<String>()
 
+    fun selectCatalogAlbum(tracks: List<YouTubeCatalogTrack>, startIndex: Int = 0) {
+        if (tracks.isEmpty()) {
+            onUnavailable("Nenhuma faixa disponível neste álbum.")
+            return
+        }
+        val validStart = startIndex.coerceIn(0, tracks.size - 1)
+
+        val previousItem = queue.currentItem
+        val previousPosition = mutableUiState.value.positionMs ?: 0L
+        previousItem?.let { playbackEventReporter?.reportEnded(it, previousPosition, false, mutableUiState.value.playbackSessionToken) }
+        beginNewRadioSession()
+        val generation = ++selectionGeneration
+        activeSelectionJob?.cancel()
+        activeSelectionJob = scope.launch {
+            val resolvedItems = mutableListOf<Pair<Int, PlaybackQueueItem>>()
+
+            for (i in tracks.indices) {
+                if (generation != selectionGeneration) return@launch
+                val track = tracks[i]
+                var capturedMediaItem: PlaybackMediaItem? = null
+                val result = try {
+                    catalogCoordinator.select(track) { item ->
+                        if (generation != selectionGeneration) return@select false
+                        capturedMediaItem = item
+                        true
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                }
+
+                if (generation != selectionGeneration) return@launch
+
+                when (result) {
+                    is CatalogPlaybackResult.Started -> {
+                        capturedMediaItem?.let { mediaItem ->
+                            resolvedItems.add(i to PlaybackQueueItem.Media3(mediaItem))
+                        }
+                    }
+                    is CatalogPlaybackResult.EmbedOnly -> {
+                        resolvedItems.add(i to PlaybackQueueItem.YouTube(result.track))
+                    }
+                    is CatalogPlaybackResult.Unavailable,
+                    is CatalogPlaybackResult.Failed -> {
+                        // Skip unavailable/failed tracks
+                    }
+                    is CatalogPlaybackResult.Superseded -> return@launch
+                }
+            }
+
+            if (generation != selectionGeneration) return@launch
+
+            if (resolvedItems.isEmpty()) {
+                onUnavailable("Nenhuma faixa reproduzível neste álbum.")
+                return@launch
+            }
+
+            val queueItems = resolvedItems.map { it.second }
+
+            // Find first playable track at or after startIndex
+            var playIndex = resolvedItems.indexOfFirst { it.first >= validStart }
+            if (playIndex < 0) playIndex = 0
+
+            if (!queue.replace(queueItems, 0)) {
+                onFailure(CatalogPlaybackResult.FailureKind.INVALID_RESPONSE)
+                return@launch
+            }
+            if (!startQueueItem(playIndex)) {
+                onFailure(CatalogPlaybackResult.FailureKind.SESSION_UNAVAILABLE)
+            }
+        }
+    }
+
     fun selectCatalogTrack(track: YouTubeCatalogTrack) {
         val previousItem = queue.currentItem
         val previousPosition = mutableUiState.value.positionMs ?: 0L

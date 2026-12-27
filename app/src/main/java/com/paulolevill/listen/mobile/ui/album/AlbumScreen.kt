@@ -34,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.SubcomposeAsyncImage
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.paulolevill.listen.mobile.data.remote.AlbumUiState
@@ -54,6 +56,8 @@ import com.paulolevill.listen.mobile.ui.theme.ListenSurfaceLow
 fun AlbumScreen(
     album: RecommendedAlbumResponse,
     onBack: () -> Unit,
+    onTrackClick: (com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack) -> Unit = {},
+    onPlayAlbum: (List<com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack>) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val repository = remember { CatalogAlbumRepository() }
@@ -62,6 +66,9 @@ fun AlbumScreen(
     }
     var retryNonce by remember(album) {
         mutableIntStateOf(0)
+    }
+    var loadedTracks by remember(album) {
+        mutableStateOf<List<YouTubeCatalogTrack>>(album.tracks)
     }
 
     LaunchedEffect(album, retryNonce) {
@@ -75,17 +82,20 @@ fun AlbumScreen(
                         tracks = album.tracks
                     )
                 )
+                loadedTracks = album.tracks
             } else {
                 state = AlbumUiState.Error("Não foi possível identificar o álbum para carregar as faixas.")
             }
         } else {
             state = AlbumUiState.Loading
-            state = repository.loadAlbumUiState(
+            val result = repository.loadAlbumUiState(
                 provider = source.first,
                 albumId = source.second,
                 artist = album.artist,
                 album = album.title
             )
+            state = result
+            loadedTracks = (result as? AlbumUiState.Loaded)?.tracklist?.tracks ?: emptyList()
         }
     }
 
@@ -119,7 +129,29 @@ fun AlbumScreen(
                     if (current.tracklist.status == "partial") {
                         AlbumPartialNotice()
                     }
-                    AlbumTrackList(tracks = current.tracklist.tracks)
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 20.dp, vertical = 8.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(ListenSurfaceHigh)
+                            .clickable {
+                                onPlayAlbum(loadedTracks)
+                            }
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Tocar álbum",
+                            color = ListenOnSurface,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    AlbumTrackList(
+                        tracks = current.tracklist.tracks,
+                        onTrackClick = onTrackClick,
+                        albumArtworkUrl = album.artworkUrl
+                    )
                 }
             }
 
@@ -184,13 +216,23 @@ private fun AlbumHeader(album: RecommendedAlbumResponse) {
                 .clip(RoundedCornerShape(8.dp))
                 .background(ListenSurfaceContainer),
             contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = initials(album.title),
-                color = ListenOnSurfaceVariant,
-                fontSize = 40.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+         ) {
+            val artworkModel = album.artworkUrl.trim().takeIf { it.isNotEmpty() }
+            if (artworkModel != null) {
+                SubcomposeAsyncImage(
+                    model = artworkModel,
+                    contentDescription = "Capa do álbum ${album.title}",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Text(
+                    text = initials(album.title),
+                    color = ListenOnSurfaceVariant,
+                    fontSize = 40.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
 
         Spacer(modifier = Modifier.width(16.dp))
@@ -314,23 +356,39 @@ private fun AlbumPartialNotice() {
 }
 
 @Composable
-private fun AlbumTrackList(tracks: List<YouTubeCatalogTrack>) {
+private fun AlbumTrackList(
+    tracks: List<YouTubeCatalogTrack>,
+    onTrackClick: (YouTubeCatalogTrack) -> Unit = {},
+    albumArtworkUrl: String = ""
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
     ) {
         tracks.forEachIndexed { index, track ->
-            AlbumTrackRow(position = index + 1, track = track)
+            AlbumTrackRow(
+                position = index + 1,
+                track = track,
+                onClick = { onTrackClick(track) },
+                albumArtworkUrl = albumArtworkUrl
+            )
             Spacer(modifier = Modifier.height(8.dp))
         }
     }
 }
 
 @Composable
-private fun AlbumTrackRow(position: Int, track: YouTubeCatalogTrack) {
+private fun AlbumTrackRow(
+    position: Int,
+    track: YouTubeCatalogTrack,
+    onClick: () -> Unit = {},
+    albumArtworkUrl: String = ""
+) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -340,11 +398,22 @@ private fun AlbumTrackRow(position: Int, track: YouTubeCatalogTrack) {
                 .background(ListenSurfaceContainer),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = (track.trackNumber ?: position).toString(),
-                color = ListenOnSurfaceVariant,
-                fontSize = 12.sp
-            )
+            val artworkModel = (track.artworkUrl.takeIf { it.isNotBlank() }
+                ?: albumArtworkUrl.takeIf { it.isNotBlank() })
+            if (artworkModel != null) {
+                SubcomposeAsyncImage(
+                    model = artworkModel,
+                    contentDescription = "Capa da faixa ${track.title}",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Text(
+                    text = (track.trackNumber ?: position).toString(),
+                    color = ListenOnSurfaceVariant,
+                    fontSize = 12.sp
+                )
+            }
         }
 
         Spacer(modifier = Modifier.width(12.dp))

@@ -725,6 +725,7 @@ fun PlayerScreen(
         selectedAlbum = albumSelection.selectedAlbum,
         onCatalogAlbumClick = { album -> albumSelection.open(album) },
         onCatalogAlbumBack = { albumSelection.close() },
+        onCatalogAlbumPlay = { tracks -> playbackSessionCoordinator.selectCatalogAlbum(tracks, 0) },
 
         defaultVolume = defaultVolume,
         reduceMotion = reduceMotion,
