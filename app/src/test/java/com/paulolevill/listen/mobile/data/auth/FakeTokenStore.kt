@@ -1,10 +1,16 @@
 package com.paulolevill.listen.mobile.data.auth
 
-class FakeTokenStore : TokenStore {
+class FakeTokenStore(
+    initialSession: StoredAuthSession? = null
+) : TokenStore {
 
     @Volatile
     var stored: StoredAuthSession? = null
         private set
+
+    init {
+        stored = initialSession
+    }
 
     @Volatile
     var saveCalls = 0

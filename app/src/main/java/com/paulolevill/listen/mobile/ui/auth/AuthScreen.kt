@@ -1,6 +1,11 @@
 package com.paulolevill.listen.mobile.ui.auth
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,6 +33,7 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -51,8 +59,15 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.painterResource
+import com.paulolevill.listen.mobile.BuildConfig
+import com.paulolevill.listen.mobile.R
+import com.paulolevill.listen.mobile.data.auth.AndroidGoogleIdTokenSource
 import com.paulolevill.listen.mobile.data.auth.AuthResult
 import com.paulolevill.listen.mobile.data.auth.AuthSession
+import com.paulolevill.listen.mobile.data.auth.GoogleIdTokenSource
+import com.paulolevill.listen.mobile.data.auth.GoogleSignInCoordinator
+import com.paulolevill.listen.mobile.data.auth.GoogleSignInResult
 import com.paulolevill.listen.mobile.data.remote.ApiClient
 import com.paulolevill.listen.mobile.data.remote.ApiResult
 import com.paulolevill.listen.mobile.data.remote.dto.RegisterRequest
@@ -89,6 +104,7 @@ fun AuthScreen(
     var confirmPassword by remember { mutableStateOf("") }
 
     var isSubmitting by remember { mutableStateOf(false) }
+    var isGoogleSigningIn by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     // Ao alternar entre login e cadastro, o erro da tentativa anterior sai de cena.
@@ -97,6 +113,23 @@ fun AuthScreen(
     BackHandler(onBack = onBack)
 
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    val googleSignIn = remember(context) {
+        val activity = context.findActivity()
+        GoogleSignInCoordinator(
+            if (activity != null) {
+                AndroidGoogleIdTokenSource(
+                    activity = activity,
+                    webClientId = BuildConfig.GOOGLE_WEB_CLIENT_ID
+                )
+            } else {
+                FallbackGoogleIdTokenSource
+            }
+        )
+    }
+
+    val isBusy = isSubmitting || isGoogleSigningIn
 
     Column(
         modifier = modifier
@@ -185,13 +218,60 @@ fun AuthScreen(
 
             Spacer(modifier = Modifier.height(28.dp))
 
+            GoogleSignInButton(
+                isSigningIn = isGoogleSigningIn,
+                enabled = !isBusy,
+                onClick = {
+                    if (isBusy) return@GoogleSignInButton
+
+                    errorMessage = null
+                    isGoogleSigningIn = true
+
+                    scope.launch {
+                        try {
+                            when (val result = googleSignIn.signIn()) {
+                                is GoogleSignInResult.Success -> {
+                                    when (
+                                        val authResult = AuthSession.googleLogin(
+                                            api = ApiClient.api,
+                                            idToken = result.idToken
+                                        )
+                                    ) {
+                                        is AuthResult.Success -> onAuthenticated()
+
+                                        is AuthResult.RequestFailure ->
+                                            errorMessage = googleErrorMessage(authResult.error)
+
+                                        AuthResult.PersistenceFailure ->
+                                            errorMessage = "Não foi possível salvar sua sessão com segurança. Tente novamente."
+                                    }
+                                }
+
+                                GoogleSignInResult.Cancelled -> Unit
+
+                                is GoogleSignInResult.Failure ->
+                                    errorMessage = result.message
+                            }
+                        } finally {
+                            isGoogleSigningIn = false
+                        }
+                    }
+                }
+            )
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            AuthDivider()
+
+            Spacer(modifier = Modifier.height(24.dp))
+
             if (mode == AuthMode.Register) {
                 AuthTextField(
                     label = "Nome",
                     value = name,
                     onValueChange = { name = it },
                     placeholder = "Seu nome",
-                    enabled = !isSubmitting
+                    enabled = !isBusy
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -206,7 +286,7 @@ fun AuthScreen(
                     keyboardType = KeyboardType.Email,
                     imeAction = ImeAction.Next
                 ),
-                enabled = !isSubmitting
+                enabled = !isBusy
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -221,7 +301,7 @@ fun AuthScreen(
                     keyboardType = KeyboardType.Password,
                     imeAction = ImeAction.Done
                 ),
-                enabled = !isSubmitting
+                enabled = !isBusy
             )
 
             if (mode == AuthMode.Register) {
@@ -237,7 +317,7 @@ fun AuthScreen(
                         keyboardType = KeyboardType.Password,
                         imeAction = ImeAction.Done
                     ),
-                    enabled = !isSubmitting
+                    enabled = !isBusy
                 )
             }
 
@@ -271,7 +351,7 @@ fun AuthScreen(
 
             Button(
                 onClick = {
-                    if (!isSubmitting) {
+                    if (!isBusy) {
                         val validationError = when (mode) {
                             AuthMode.Login -> AuthValidation.validateLogin(
                                 email = email,
@@ -340,7 +420,7 @@ fun AuthScreen(
                         }
                     }
                 },
-                enabled = !isSubmitting,
+                enabled = !isBusy,
                 shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Color.White,
@@ -412,6 +492,102 @@ fun AuthScreen(
 private fun fallbackMessage(mode: AuthMode): String = when (mode) {
     AuthMode.Login -> "Não foi possível entrar. Verifique seu e-mail e senha."
     AuthMode.Register -> "Não foi possível criar a conta. Verifique os dados informados."
+}
+
+private fun googleErrorMessage(error: ApiResult<Nothing>): String = when (error) {
+    is ApiResult.HttpError ->
+        error.apiMessage ?: "Não foi possível autenticar com Google. Tente novamente."
+
+    is ApiResult.NetworkError ->
+        "Sem conexão com a internet. Verifique sua conexão e tente novamente."
+
+    is ApiResult.Timeout ->
+        "A conexão demorou demais. Tente novamente."
+
+    is ApiResult.InvalidResponse ->
+        "Resposta inválida do servidor."
+
+    is ApiResult.Success ->
+        "Resposta inválida do servidor."
+}
+
+private object FallbackGoogleIdTokenSource : GoogleIdTokenSource {
+    override suspend fun requestIdToken(): GoogleSignInResult =
+        GoogleSignInResult.Failure("Não foi possível iniciar o login com Google.")
+}
+
+private tailrec fun Context.findActivity(): Activity? = this as? Activity
+    ?: (this as? ContextWrapper)?.baseContext?.findActivity()
+
+@Composable
+private fun GoogleSignInButton(
+    isSigningIn: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(50),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = AuthSurfaceElevated,
+            contentColor = AuthText,
+            disabledContainerColor = AuthSurfaceElevated.copy(alpha = 0.5f),
+            disabledContentColor = AuthMuted
+        ),
+        border = BorderStroke(1.dp, AuthBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+    ) {
+        if (isSigningIn) {
+            CircularProgressIndicator(
+                color = AuthText,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(20.dp)
+            )
+        } else {
+            Image(
+                painter = painterResource(R.drawable.ic_google),
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = "Continuar com Google",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+private fun AuthDivider() {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            color = AuthBorder,
+            thickness = 1.dp
+        )
+
+        Text(
+            text = "OU",
+            color = AuthMuted,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 12.dp)
+        )
+
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            color = AuthBorder,
+            thickness = 1.dp
+        )
+    }
 }
 
 @Composable

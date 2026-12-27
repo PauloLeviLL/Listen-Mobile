@@ -4,6 +4,7 @@ import com.paulolevill.listen.mobile.data.remote.ApiClient
 import com.paulolevill.listen.mobile.data.remote.ApiResult
 import com.paulolevill.listen.mobile.data.remote.ListenApi
 import com.paulolevill.listen.mobile.data.remote.dto.AuthResponse
+import com.paulolevill.listen.mobile.data.remote.dto.GoogleLoginRequest
 import com.paulolevill.listen.mobile.data.remote.dto.LoginRequest
 import com.paulolevill.listen.mobile.data.remote.dto.RegisterRequest
 import com.paulolevill.listen.mobile.data.remote.dto.UserProfileResponse
@@ -208,6 +209,27 @@ object AuthSession {
 
         return authenticate(operation) {
             api.register(request)
+        }
+    }
+
+    suspend fun googleLogin(
+        api: ListenApi,
+        idToken: String
+    ): AuthResult {
+        executor.checkNotWorkerThread("googleLogin")
+
+        if (idToken.isBlank()) {
+            return AuthResult.RequestFailure(
+                ApiResult.InvalidResponse("Token do Google não informado.")
+            )
+        }
+
+        val operation = beginAuthOperation("googleLogin")
+
+        return authenticate(operation) {
+            api.loginWithGoogle(
+                GoogleLoginRequest(idToken = idToken)
+            )
         }
     }
 

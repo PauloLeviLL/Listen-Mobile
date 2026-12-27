@@ -24,6 +24,11 @@ android {
             "LISTEN_API_BASE_URL",
             "\"https://listen-api-y1p6.onrender.com/\""
         )
+        buildConfigField(
+            "String",
+            "GOOGLE_WEB_CLIENT_ID",
+            "\"866259409039-t3r1ieu479hqm0cpujcksk8ji5ijgf1c.apps.googleusercontent.com\""
+        )
     }
 
     buildTypes {
@@ -51,6 +56,9 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.googleid)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.media3.common)

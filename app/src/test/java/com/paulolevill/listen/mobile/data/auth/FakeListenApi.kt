@@ -44,7 +44,8 @@ internal fun testAuthResponse(
 
 internal class FakeListenApi(
     @Volatile var loginResponse: AuthResponse = testAuthResponse(),
-    @Volatile var registerResponse: AuthResponse = testAuthResponse()
+    @Volatile var registerResponse: AuthResponse = testAuthResponse(),
+    @Volatile var googleLoginResponse: AuthResponse = testAuthResponse()
 ) : ListenApi {
 
     @Volatile
@@ -54,10 +55,16 @@ internal class FakeListenApi(
     var onRegister: (suspend () -> Unit)? = null
 
     @Volatile
+    var onGoogleLogin: (suspend () -> Unit)? = null
+
+    @Volatile
     var loginHandler: (suspend (LoginRequest) -> AuthResponse)? = null
 
     @Volatile
     var registerHandler: (suspend (RegisterRequest) -> AuthResponse)? = null
+
+    @Volatile
+    var googleLoginHandler: (suspend (GoogleLoginRequest) -> AuthResponse)? = null
 
     override suspend fun login(request: LoginRequest): AuthResponse {
         onLogin?.invoke()
@@ -67,6 +74,11 @@ internal class FakeListenApi(
     override suspend fun register(request: RegisterRequest): AuthResponse {
         onRegister?.invoke()
         return registerHandler?.invoke(request) ?: registerResponse
+    }
+
+    override suspend fun loginWithGoogle(request: GoogleLoginRequest): AuthResponse {
+        onGoogleLogin?.invoke()
+        return googleLoginHandler?.invoke(request) ?: googleLoginResponse
     }
 
     override suspend fun getHealth(): HealthResponse = unsupported()
@@ -131,8 +143,6 @@ internal class FakeListenApi(
         offset: Int?,
         limit: Int?
     ): PublicPlaylistPageResponse = unsupported()
-
-    override suspend fun loginWithGoogle(request: GoogleLoginRequest): AuthResponse = unsupported()
 
     override suspend fun getMe(): UserProfileResponse = unsupported()
 
