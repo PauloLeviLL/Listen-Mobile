@@ -70,6 +70,8 @@ import com.paulolevill.listen.mobile.playback.ActivePlaybackModality
 import com.paulolevill.listen.mobile.playback.CatalogPlaybackCoordinator
 import com.paulolevill.listen.mobile.playback.CatalogPlaybackResult
 import com.paulolevill.listen.mobile.playback.PlaybackController
+import com.paulolevill.listen.mobile.playback.PlaybackEventReporter
+import com.paulolevill.listen.mobile.data.remote.toRecommendedAlbumResponse
 import com.paulolevill.listen.mobile.playback.PlaybackModality
 import com.paulolevill.listen.mobile.playback.PlaybackQueueItem
 import com.paulolevill.listen.mobile.playback.PlaybackSessionCoordinator
@@ -167,6 +169,9 @@ fun PlayerScreen(
     val trackRecommendationsRepository = remember {
         TrackRecommendationsRepository()
     }
+    val playbackEventReporter = remember {
+        PlaybackEventReporter(scope = catalogPlaybackScope)
+    }
 
     val lyricsScope = rememberCoroutineScope()
     val lyricsCoordinator = remember(lyricsScope) {
@@ -250,6 +255,7 @@ fun PlayerScreen(
                 YouTubePlaybackBridge.updateQueue(items, currentIndex)
             },
             recommendationsSource = trackRecommendationsRepository,
+            playbackEventReporter = playbackEventReporter,
             onRadioFeedback = { message ->
                 showWriteError(message)
             }
@@ -540,7 +546,7 @@ fun PlayerScreen(
 
         onTrackClick = { track -> selectCatalogTrack(track.toCatalogTrack()) },
         onCatalogTrackClick = { track -> selectCatalogTrack(track) },
-        onAlbumClick = {},
+        onAlbumClick = { album -> albumSelection.open(album.toRecommendedAlbumResponse()) },
 
         onQueueClick = {
             isAddingTracks.value = false

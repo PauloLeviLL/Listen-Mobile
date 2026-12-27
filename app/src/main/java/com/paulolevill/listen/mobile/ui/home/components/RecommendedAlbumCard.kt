@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -28,7 +29,13 @@ data class RecommendedAlbumUi(
     val id: String,
     val title: String,
     val artist: String,
-    val cover: Painter? = null
+    val cover: Painter? = null,
+    val artworkUrl: String = "",
+    val trackCount: Int = 0,
+    val tracks: List<YouTubeCatalogTrack> = emptyList(),
+    val sourceProvider: String? = null,
+    val sourceAlbumId: String? = null,
+    val tracksLoaded: Boolean = false
 )
 
 @Composable

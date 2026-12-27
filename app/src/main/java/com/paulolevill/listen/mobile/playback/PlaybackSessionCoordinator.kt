@@ -81,6 +81,7 @@ class PlaybackSessionCoordinator(
     private val onYouTubeAdapterChanged: (YouTubeEmbedPlaybackAdapter?) -> Unit = {},
     private val onQueueChanged: (List<PlaybackQueueItem>, Int) -> Unit = { _, _ -> },
     private val recommendationsSource: TrackRecommendationsSource? = null,
+    private val playbackEventReporter: PlaybackEventReporter? = null,
     private val onRadioFeedback: (String) -> Unit = {}
 ) {
     private val mutableUiState = MutableStateFlow(PlaybackSessionUiState())
@@ -115,6 +116,9 @@ class PlaybackSessionCoordinator(
     private val recentRejectedKeys = LinkedHashSet<String>()
 
     fun selectCatalogTrack(track: YouTubeCatalogTrack) {
+        val previousItem = queue.currentItem
+        val previousPosition = mutableUiState.value.positionMs ?: 0L
+        previousItem?.let { playbackEventReporter?.reportEnded(it, previousPosition, false) }
         beginNewRadioSession()
         val generation = ++selectionGeneration
         activeSelectionJob?.cancel()
@@ -202,15 +206,18 @@ class PlaybackSessionCoordinator(
 
     fun skipToNext(): Boolean {
         val current = queue.currentItem ?: return false
+        val currentPosition = mutableUiState.value.positionMs ?: 0L
         val next = queue.currentIndex + 1
         cancelPendingCatalogSelection()
         if (next in queue.items.indices) {
+            playbackEventReporter?.reportEnded(current, currentPosition, false)
             cancelPendingRadio()
             return startQueueItem(next)
         }
         if (isRadioRequestActiveFor(current)) {
             return true
         }
+        playbackEventReporter?.reportEnded(current, currentPosition, false)
         return requestRadioContinuation(current)
     }
 
@@ -860,6 +867,11 @@ class PlaybackSessionCoordinator(
         if (next !in queue.items.indices) {
             val endedItem = queue.currentItem ?: return false
             if (isRadioRequestActiveFor(endedItem)) return true
+            playbackEventReporter?.reportEnded(
+                endedItem,
+                mutableUiState.value.positionMs ?: endedItem.durationMs ?: 0L,
+                true
+            )
             return requestRadioContinuation(endedItem)
         }
         cancelPendingCatalogSelection()

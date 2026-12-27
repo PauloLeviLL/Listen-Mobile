@@ -45,8 +45,15 @@ object ApiClient {
         createRecommendationsApi(BuildConfig.LISTEN_API_BASE_URL)
     }
 
+    val homeApi: HomeApi by lazy {
+        createHomeApi(BuildConfig.LISTEN_API_BASE_URL)
+    }
+
     fun createApi(baseUrl: String): ListenApi =
         createRetrofit(baseUrl).create(ListenApi::class.java)
+
+    fun createHomeApi(baseUrl: String): HomeApi =
+        createRetrofit(baseUrl).create(HomeApi::class.java)
 
     fun createRecommendationsApi(baseUrl: String): TrackRecommendationsApi =
         createRetrofit(baseUrl).create(TrackRecommendationsApi::class.java)

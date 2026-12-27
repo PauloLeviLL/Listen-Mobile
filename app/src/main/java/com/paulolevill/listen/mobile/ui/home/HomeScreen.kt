@@ -36,6 +36,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -62,7 +63,9 @@ import com.paulolevill.listen.mobile.data.playlist.PlaylistListUiState
 import com.paulolevill.listen.mobile.data.playlist.LocalPlaylistAvailability
 import com.paulolevill.listen.mobile.data.playlist.PlaylistMigrationController
 import com.paulolevill.listen.mobile.data.playlist.PlaylistMigrationUiState
-import com.paulolevill.listen.mobile.data.remote.CatalogHomeRepository
+import com.paulolevill.listen.mobile.data.remote.HomeFeedRepository
+import com.paulolevill.listen.mobile.data.remote.toRecommendedAlbumsUi
+import com.paulolevill.listen.mobile.data.remote.toRecommendedTracksUi
 import com.paulolevill.listen.mobile.data.remote.CatalogSearchRepository
 import com.paulolevill.listen.mobile.data.remote.CatalogSearchUiState
 import com.paulolevill.listen.mobile.data.remote.ApiResult
@@ -85,6 +88,7 @@ import com.paulolevill.listen.mobile.ui.home.components.YouTubeMiniPlayer
 import com.paulolevill.listen.mobile.ui.home.components.ProfileDrawer
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedAlbumUi
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedAlbumsSection
+import com.paulolevill.listen.mobile.ui.home.components.RecommendedArtistsSection
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedTrackUi
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedTracksGrid
 import com.paulolevill.listen.mobile.ui.home.components.RecommendationsSection
@@ -201,22 +205,21 @@ fun HomeScreen(
         }
     }
 
-    val catalogHomeRepository = remember { CatalogHomeRepository() }
-    var homeTrendingState by remember {
-        mutableStateOf<HomeTrendingUiState>(HomeTrendingUiState.Idle)
-    }
     val homeCoroutineScope = rememberCoroutineScope()
+    val homeFeedRepository = remember { HomeFeedRepository() }
+    val homeFeedController = remember { HomeFeedController(homeFeedRepository, homeCoroutineScope) }
+    val homeFeedState by homeFeedController.state.collectAsState()
+
+    LaunchedEffect(authState) {
+        homeFeedController.setAuthenticated((authState as? AuthUiState.LoggedIn)?.user?.id)
+    }
 
     LaunchedEffect(Unit) {
-        homeTrendingState = HomeTrendingUiState.Loading
-        homeTrendingState = catalogHomeRepository.loadHomeTrendingUiState()
+        homeFeedController.selectFilter(HomeFeedFilter.ALL)
     }
 
-    fun retryHomeTrending() {
-        homeCoroutineScope.launch {
-            homeTrendingState = HomeTrendingUiState.Loading
-            homeTrendingState = catalogHomeRepository.loadHomeTrendingUiState()
-        }
+    fun retryHomeFeed() {
+        homeFeedController.refresh()
     }
 
     var isCreateExpanded by remember {
@@ -482,6 +485,10 @@ fun HomeScreen(
                                                     selectedCategory = selectedCategory,
                                                     onCategorySelected = { category ->
                                                         selectedCategory = category
+                                                        homeFeedController.selectFilter(
+                                                            HomeFeedFilter.entries.firstOrNull { it.label == category }
+                                                                ?: HomeFeedFilter.ALL
+                                                        )
                                                     },
                                                     modifier = Modifier.weight(1f)
                                                 )
@@ -509,38 +516,196 @@ fun HomeScreen(
                                                 modifier = Modifier.height(20.dp)
                                             )
 
-                                            when (val trending = homeTrendingState) {
-                                                HomeTrendingUiState.Idle,
-                                                HomeTrendingUiState.Loading -> HomeTrendingLoading()
+                                            when (homeFeedState.selectedFilter) {
+                                                HomeFeedFilter.RECOMMENDED -> {
+                                                    when (val state = homeFeedState.recommendationsState) {
+                                                        HomeFeedLoadState.Loading -> HomeTrendingLoading()
+                                                        is HomeFeedLoadState.Error -> HomeTrendingError(
+                                                            message = state.message,
+                                                            onRetry = { retryHomeFeed() }
+                                                        )
+                                                        HomeFeedLoadState.Empty -> HomeTrendingEmpty()
+                                                        else -> {
+                                                            val recommendations = homeFeedState.recommendations
+                                                            if (recommendations == null) {
+                                                                HomeTrendingEmpty()
+                                                            } else {
+                                                                recommendations.shelves.forEach { shelf ->
+                                                                    if (shelf.tracks.isNotEmpty()) {
+                                                                        Text(
+                                                                            text = shelf.title,
+                                                                            color = Color.White,
+                                                                            fontSize = 19.sp,
+                                                                            fontWeight = FontWeight.SemiBold
+                                                                        )
+                                                                        Spacer(modifier = Modifier.height(12.dp))
+                                                                        RecommendedTracksGrid(
+                                                                            tracks = shelf.tracks.toRecommendedTracksUi(),
+                                                                            onTrackClick = onTrackClick,
+                                                                            likedIds = homeFeedState.likedIds,
+                                                                            onLikeClick = { track ->
+                                                                                homeFeedController.toggleLike(track)
+                                                                            }
+                                                                        )
+                                                                        Spacer(modifier = Modifier.height(20.dp))
+                                                                    }
+                                                                }
+                                                                if (recommendations.albums.isNotEmpty()) {
+                                                                    RecommendedAlbumsSection(
+                                                                        title = "Álbuns recomendados",
+                                                                        albums = recommendations.toRecommendedAlbumsUi(),
+                                                                        onAlbumClick = onAlbumClick
+                                                                    )
+                                                                    Spacer(modifier = Modifier.height(20.dp))
+                                                                }
+                                                                if (recommendations.artists.isNotEmpty()) {
+                                                                    RecommendedArtistsSection(
+                                                                        title = "Artistas para você",
+                                                                        artists = recommendations.artists,
+                                                                        onArtistClick = onArtistClick
+                                                                    )
+                                                                    Spacer(modifier = Modifier.height(20.dp))
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
 
-                                                is HomeTrendingUiState.Success -> RecommendedTracksGrid(
-                                                    tracks = trending.tracks,
-                                                    onTrackClick = onTrackClick
-                                                )
+                                                HomeFeedFilter.TRENDING -> {
+                                                    when (val state = homeFeedState.trendingState) {
+                                                        HomeFeedLoadState.Loading -> HomeTrendingLoading()
+                                                        is HomeFeedLoadState.Error -> HomeTrendingError(
+                                                            message = state.message,
+                                                            onRetry = { retryHomeFeed() }
+                                                        )
+                                                        HomeFeedLoadState.Empty -> HomeTrendingEmpty()
+                                                        else -> RecommendedTracksGrid(
+                                                            tracks = homeFeedState.trending,
+                                                            onTrackClick = onTrackClick,
+                                                            likedIds = homeFeedState.likedIds,
+                                                            onLikeClick = { track ->
+                                                                homeFeedController.toggleLike(track)
+                                                            }
+                                                        )
+                                                    }
+                                                }
 
-                                                HomeTrendingUiState.Empty -> HomeTrendingEmpty()
+                                                HomeFeedFilter.LIKED -> {
+                                                    when (val state = homeFeedState.likedState) {
+                                                        HomeFeedLoadState.Loading -> HomeTrendingLoading()
+                                                        is HomeFeedLoadState.Error -> HomeTrendingError(
+                                                            message = state.message,
+                                                            onRetry = { retryHomeFeed() }
+                                                        )
+                                                        HomeFeedLoadState.Empty -> HomeTrendingEmpty()
+                                                        else -> RecommendedTracksGrid(
+                                                            tracks = homeFeedState.liked,
+                                                            onTrackClick = onTrackClick,
+                                                            likedIds = homeFeedState.likedIds,
+                                                            onLikeClick = { track ->
+                                                                homeFeedController.toggleLike(track)
+                                                            }
+                                                        )
+                                                    }
+                                                }
 
-                                                is HomeTrendingUiState.Error -> HomeTrendingError(
-                                                    message = trending.message,
-                                                    onRetry = { retryHomeTrending() }
-                                                )
+                                                HomeFeedFilter.HISTORY -> {
+                                                    when (val state = homeFeedState.historyState) {
+                                                        HomeFeedLoadState.Loading -> HomeTrendingLoading()
+                                                        is HomeFeedLoadState.Error -> HomeTrendingError(
+                                                            message = state.message,
+                                                            onRetry = { retryHomeFeed() }
+                                                        )
+                                                        HomeFeedLoadState.Empty -> HomeTrendingEmpty()
+                                                        else -> RecommendedTracksGrid(
+                                                            tracks = homeFeedState.history,
+                                                            onTrackClick = onTrackClick,
+                                                            likedIds = homeFeedState.likedIds,
+                                                            onLikeClick = { track ->
+                                                                homeFeedController.toggleLike(track)
+                                                            }
+                                                        )
+                                                    }
+                                                }
+
+                                                HomeFeedFilter.ALL -> {
+                                                    val recommendations = homeFeedState.recommendations
+                                                    if (recommendations != null) {
+                                                        recommendations.shelves.forEach { shelf ->
+                                                            if (shelf.tracks.isNotEmpty()) {
+                                                                Text(
+                                                                    text = shelf.title,
+                                                                    color = Color.White,
+                                                                    fontSize = 19.sp,
+                                                                    fontWeight = FontWeight.SemiBold
+                                                                )
+                                                                Spacer(modifier = Modifier.height(12.dp))
+                                                                RecommendedTracksGrid(
+                                                                    tracks = shelf.tracks.toRecommendedTracksUi(),
+                                                                    onTrackClick = onTrackClick,
+                                                                    likedIds = homeFeedState.likedIds,
+                                                                    onLikeClick = { track ->
+                                                                        homeFeedController.toggleLike(track)
+                                                                    }
+                                                                )
+                                                                Spacer(modifier = Modifier.height(20.dp))
+                                                            }
+                                                        }
+                                                        if (recommendations.albums.isNotEmpty()) {
+                                                            RecommendedAlbumsSection(
+                                                                title = "Álbuns recomendados",
+                                                                albums = recommendations.toRecommendedAlbumsUi(),
+                                                                onAlbumClick = onAlbumClick
+                                                            )
+                                                            Spacer(modifier = Modifier.height(20.dp))
+                                                        }
+                                                        if (recommendations.artists.isNotEmpty()) {
+                                                            RecommendedArtistsSection(
+                                                                title = "Artistas para você",
+                                                                artists = recommendations.artists,
+                                                                onArtistClick = onArtistClick
+                                                            )
+                                                            Spacer(modifier = Modifier.height(20.dp))
+                                                        }
+                                                    } else if (homeFeedState.recommendationsState is HomeFeedLoadState.Loading) {
+                                                        HomeTrendingLoading()
+                                                    } else if (homeFeedState.recommendationsState is HomeFeedLoadState.Error) {
+                                                        HomeTrendingError(
+                                                            message = (homeFeedState.recommendationsState as HomeFeedLoadState.Error).message,
+                                                            onRetry = { retryHomeFeed() }
+                                                        )
+                                                    }
+
+                                                    when (val trending = homeFeedState.trendingState) {
+                                                        HomeFeedLoadState.Loading -> HomeTrendingLoading()
+                                                        is HomeFeedLoadState.Error -> HomeTrendingError(
+                                                            message = trending.message,
+                                                            onRetry = { retryHomeFeed() }
+                                                        )
+                                                        HomeFeedLoadState.Empty -> Unit
+                                                        else -> {
+                                                            if (homeFeedState.trending.isNotEmpty()) {
+                                                                Text(
+                                                                    text = "Em alta",
+                                                                    color = Color.White,
+                                                                    fontSize = 19.sp,
+                                                                    fontWeight = FontWeight.SemiBold
+                                                                )
+                                                                Spacer(modifier = Modifier.height(12.dp))
+                                                                RecommendedTracksGrid(
+                                                                    tracks = homeFeedState.trending,
+                                                                    onTrackClick = onTrackClick,
+                                                                    likedIds = homeFeedState.likedIds,
+                                                                    onLikeClick = { track ->
+                                                                        homeFeedController.toggleLike(track)
+                                                                    }
+                                                                )
+                                                                Spacer(modifier = Modifier.height(20.dp))
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                             }
-
-                                            if (albums.isNotEmpty()) {
-                                                Spacer(
-                                                    modifier = Modifier.height(32.dp)
-                                                )
-
-                                                RecommendedAlbumsSection(
-                                                    title = "Álbuns recomendados",
-                                                    albums = albums,
-                                                    onAlbumClick = onAlbumClick
-                                                )
-                                            }
-
-                                            Spacer(
-                                                modifier = Modifier.height(24.dp)
-                                            )
                                         }
                                     }
                                 }

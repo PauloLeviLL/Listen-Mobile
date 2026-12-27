@@ -27,7 +27,9 @@ data class RecommendedTrackUi(
 fun RecommendedTracksGrid(
     tracks: List<RecommendedTrackUi>,
     onTrackClick: (RecommendedTrackUi) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    likedIds: Set<String> = emptySet(),
+    onLikeClick: ((RecommendedTrackUi) -> Unit)? = null
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -47,7 +49,9 @@ fun RecommendedTracksGrid(
                             onTrackClick(track)
                         },
                         modifier = Modifier.weight(1f),
-                        artworkUrl = recommendedTrackArtworkUrl(track)
+                        artworkUrl = recommendedTrackArtworkUrl(track),
+                        isLiked = track.id in likedIds,
+                        onLikeClick = onLikeClick?.let { callback -> { callback(track) } }
                     )
                 }
 

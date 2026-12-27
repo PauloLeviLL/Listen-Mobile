@@ -1,0 +1,41 @@
+package com.paulolevill.listen.mobile.data.remote
+
+import com.paulolevill.listen.mobile.data.remote.dto.LikeToggleResponse
+import com.paulolevill.listen.mobile.data.remote.dto.RecommendationsResponse
+import com.paulolevill.listen.mobile.data.remote.dto.RecordListeningEventRequest
+import com.paulolevill.listen.mobile.data.remote.dto.SearchQueryLogRequest
+import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
+import retrofit2.http.Body
+import retrofit2.http.GET
+import retrofit2.http.POST
+
+interface HomeApi {
+    @GET("api/recommendations/")
+    suspend fun getHomeRecommendations(): RecommendationsResponse
+
+    @GET("api/library/likes")
+    suspend fun getLikedTracks(): List<YouTubeCatalogTrack>
+
+    @GET("api/library/history")
+    suspend fun getListeningHistory(): List<YouTubeCatalogTrack>
+
+    @POST("api/recommendations/events")
+    suspend fun recordListeningEvent(
+        @Body request: RecordListeningEventRequest
+    )
+
+    @POST("api/library/history")
+    suspend fun recordListeningHistory(
+        @Body track: YouTubeCatalogTrack
+    )
+
+    @POST("api/library/likes")
+    suspend fun toggleLike(
+        @Body track: YouTubeCatalogTrack
+    ): LikeToggleResponse
+
+    @POST("api/library/searches")
+    suspend fun recordSearch(
+        @Body request: SearchQueryLogRequest
+    )
+}
