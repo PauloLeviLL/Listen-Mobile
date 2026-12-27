@@ -113,8 +113,8 @@ private var currentUserId: String? = null
 
             HomeFeedFilter.RECOMMENDED -> loadRecommendations(force)
             HomeFeedFilter.TRENDING -> loadTrending(force)
-            HomeFeedFilter.LIKED -> loadLiked(force)
-            HomeFeedFilter.HISTORY -> loadHistory(force)
+            HomeFeedFilter.LIKED -> loadLiked(true)
+            HomeFeedFilter.HISTORY -> loadHistory(true)
         }
     }
 

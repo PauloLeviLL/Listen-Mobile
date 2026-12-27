@@ -118,7 +118,7 @@ class PlaybackSessionCoordinator(
     fun selectCatalogTrack(track: YouTubeCatalogTrack) {
         val previousItem = queue.currentItem
         val previousPosition = mutableUiState.value.positionMs ?: 0L
-        previousItem?.let { playbackEventReporter?.reportEnded(it, previousPosition, false) }
+        previousItem?.let { playbackEventReporter?.reportEnded(it, previousPosition, false, mutableUiState.value.playbackSessionToken) }
         beginNewRadioSession()
         val generation = ++selectionGeneration
         activeSelectionJob?.cancel()
@@ -210,14 +210,14 @@ class PlaybackSessionCoordinator(
         val next = queue.currentIndex + 1
         cancelPendingCatalogSelection()
         if (next in queue.items.indices) {
-            playbackEventReporter?.reportEnded(current, currentPosition, false)
+            playbackEventReporter?.reportEnded(current, currentPosition, false, mutableUiState.value.playbackSessionToken)
             cancelPendingRadio()
             return startQueueItem(next)
         }
         if (isRadioRequestActiveFor(current)) {
             return true
         }
-        playbackEventReporter?.reportEnded(current, currentPosition, false)
+        playbackEventReporter?.reportEnded(current, currentPosition, false, mutableUiState.value.playbackSessionToken)
         return requestRadioContinuation(current)
     }
 
@@ -227,6 +227,9 @@ class PlaybackSessionCoordinator(
         cancelPendingCatalogSelection()
         cancelPendingRadio()
         if (current > 0) {
+            val currentItem = queue.currentItem ?: return false
+            val currentPosition = mutableUiState.value.positionMs ?: 0L
+            playbackEventReporter?.reportEnded(currentItem, currentPosition, false, mutableUiState.value.playbackSessionToken)
             return startQueueItem(current - 1)
         }
         return restartCurrentTrack()
@@ -380,6 +383,11 @@ class PlaybackSessionCoordinator(
     fun pause() {
         cancelPendingRadio()
         val state = mutableUiState.value
+        val currentItem = state.currentItem
+        val currentPosition = state.positionMs ?: 0L
+        currentItem?.let {
+            playbackEventReporter?.reportEnded(it, currentPosition, false, state.playbackSessionToken)
+        }
         when (state.modality) {
             ActivePlaybackModality.MEDIA3 -> pauseMedia3()
             ActivePlaybackModality.YOUTUBE_EMBED -> {
@@ -870,7 +878,8 @@ class PlaybackSessionCoordinator(
             playbackEventReporter?.reportEnded(
                 endedItem,
                 mutableUiState.value.positionMs ?: endedItem.durationMs ?: 0L,
-                true
+                true,
+                mutableUiState.value.playbackSessionToken
             )
             return requestRadioContinuation(endedItem)
         }

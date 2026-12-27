@@ -5,16 +5,43 @@ import com.paulolevill.listen.mobile.data.remote.ApiClient
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+private const val MINIMUM_LISTEN_SECONDS = 30
 
 class PlaybackEventReporter(
     private val api: HomeApi = ApiClient.homeApi,
     private val scope: CoroutineScope
 ) {
-    fun reportEnded(item: PlaybackQueueItem, positionMs: Long, completed: Boolean) {
+    /**
+     * Chaves de reproduções já reportadas nesta sessão de tela, evitando duplicações
+     * causadas por callbacks repetidos de término, pause/resume ou troca de faixa.
+     */
+    private val reportedKeys = LinkedHashSet<String>()
+
+    fun reportEnded(
+        item: PlaybackQueueItem,
+        positionMs: Long,
+        completed: Boolean,
+        sessionToken: Long = -1
+    ) {
+        reportPlayback(item, positionMs, completed, sessionToken)
+    }
+
+    private fun reportPlayback(
+        item: PlaybackQueueItem,
+        positionMs: Long,
+        completed: Boolean,
+        sessionToken: Long
+    ) {
         val track = item.toCatalogTrack() ?: return
         val totalSeconds = (item.durationMs ?: 0L).let { (it / 1000L).toInt() }
         val listenedSeconds = (positionMs / 1000L).toInt().coerceIn(0, totalSeconds.coerceAtLeast(0))
-        val skippedEarly = !completed && listenedSeconds in 1 until 30
+
+        if (!isValidListening(listenedSeconds, totalSeconds, completed)) return
+
+        val key = "${track.provider}:${track.externalId}:$sessionToken:$completed"
+        if (!reportedKeys.add(key)) return
 
         scope.launch {
             try {
@@ -24,14 +51,24 @@ class PlaybackEventReporter(
                         listenedSeconds = listenedSeconds,
                         totalSeconds = totalSeconds,
                         completed = completed,
-                        skippedEarly = skippedEarly
+                        skippedEarly = !completed && listenedSeconds in 1 until 30
                     )
                 )
                 api.recordListeningHistory(track)
             } catch (_: Exception) {
-                // Reporting must never affect playback.
+                // Reporting must never affect playback. Falhas de rede são toleradas.
             }
         }
+    }
+
+    private fun isValidListening(listenedSeconds: Int, totalSeconds: Int, completed: Boolean): Boolean {
+        if (completed) return true
+        if (totalSeconds > 0 && listenedSeconds >= (totalSeconds / 2).coerceAtLeast(1)) return true
+        return listenedSeconds >= MINIMUM_LISTEN_SECONDS
+    }
+
+    fun clearReportedKeys() {
+        reportedKeys.clear()
     }
 }
 
