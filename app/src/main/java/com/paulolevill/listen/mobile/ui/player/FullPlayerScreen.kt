@@ -4,6 +4,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -107,6 +109,9 @@ import com.paulolevill.listen.mobile.playback.YouTubeEmbedPlaybackState
 import com.paulolevill.listen.mobile.playback.YouTubeEmbedPlaybackStatus
 import com.paulolevill.listen.mobile.playback.YouTubeEmbedTrack
 import com.paulolevill.listen.mobile.ui.components.LikeHeartButton
+import com.paulolevill.listen.mobile.ui.theme.AlbumArtworkTheme
+import com.paulolevill.listen.mobile.ui.theme.DEFAULT_ALBUM_ARTWORK_THEME
+import com.paulolevill.listen.mobile.ui.theme.createArtworkPanelBrush
 import kotlinx.coroutines.delay
 import kotlin.math.round
 
@@ -184,7 +189,8 @@ fun FullPlayerScreen(
     lyricsState: LyricsUiState = LyricsUiState.Idle,
     onRetryLyrics: () -> Unit = {},
     likedTracksState: LikedTracksState = LikedTracksState(),
-    onToggleLike: ((YouTubeCatalogTrack) -> Unit)? = null
+    onToggleLike: ((YouTubeCatalogTrack) -> Unit)? = null,
+    artworkTheme: AlbumArtworkTheme = DEFAULT_ALBUM_ARTWORK_THEME
 ) {
     var showingQueue by remember { mutableStateOf(false) }
 
@@ -294,10 +300,30 @@ fun FullPlayerScreen(
         }
     }
 
+    val animatedBaseColor by animateColorAsState(
+        targetValue = artworkTheme.baseColor,
+        animationSpec = tween(durationMillis = 360),
+        label = "fullPlayerBaseColor"
+    )
+    val animatedMiddleColor by animateColorAsState(
+        targetValue = artworkTheme.middleColor,
+        animationSpec = tween(durationMillis = 360),
+        label = "fullPlayerMiddleColor"
+    )
+    val animatedLyricsAccentColor by animateColorAsState(
+        targetValue = artworkTheme.lyricsAccentColor,
+        animationSpec = tween(durationMillis = 360),
+        label = "fullPlayerLyricsAccentColor"
+    )
+    val panelBrush = createArtworkPanelBrush(
+        baseColor = animatedBaseColor,
+        middleColor = animatedMiddleColor
+    )
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(PlayerBackground)
+            .background(panelBrush)
             .statusBarsPadding()
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(horizontal = 20.dp)
@@ -335,6 +361,7 @@ fun FullPlayerScreen(
                     lyricsState = lyricsState,
                     lyricsPositionMs = currentPosition,
                     onRetryLyrics = onRetryLyrics,
+                    lyricsCardColor = animatedLyricsAccentColor,
                     isLiked = youTubeActiveTrack?.let {
                         likedTracksState.isLiked(it.provider, it.externalId)
                     } == true,
@@ -439,6 +466,7 @@ fun FullPlayerScreen(
                     legacyErrorCode = controller?.playbackErrorCode?.value,
                     lyricsState = lyricsState,
                     onRetryLyrics = onRetryLyrics,
+                    lyricsCardColor = animatedLyricsAccentColor,
                     onSeek = { positionMs ->
                         if (usesGlobalQueue) {
                             onSeek(positionMs)
@@ -553,6 +581,7 @@ private fun CoverPlayerContent(
     legacyErrorCode: Int?,
     lyricsState: LyricsUiState,
     onRetryLyrics: () -> Unit,
+    lyricsCardColor: Color = DEFAULT_ALBUM_ARTWORK_THEME.lyricsAccentColor,
     onSeek: (Long) -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
@@ -658,7 +687,8 @@ private fun CoverPlayerContent(
                     positionMs = currentPosition,
                     onRetry = onRetryLyrics,
                     onSeekTo = onSeek,
-                    modifier = Modifier.padding(top = 4.dp)
+                    backgroundColor = lyricsCardColor,
+                    modifier = Modifier.padding(top = 8.dp)
                 )
             }
         }
@@ -997,10 +1027,15 @@ private fun LyricsSection(
     positionMs: Long,
     onRetry: () -> Unit,
     onSeekTo: ((Long) -> Unit)?,
+    backgroundColor: Color = DEFAULT_ALBUM_ARTWORK_THEME.lyricsAccentColor,
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(backgroundColor)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
@@ -1392,6 +1427,7 @@ private fun YouTubeEmbedPlayerContent(
     lyricsState: LyricsUiState,
     lyricsPositionMs: Long,
     onRetryLyrics: () -> Unit,
+    lyricsCardColor: Color = DEFAULT_ALBUM_ARTWORK_THEME.lyricsAccentColor,
     onPresentationChanged: (Boolean) -> Unit = {},
     onClipBoundsChanged: (Rect?) -> Unit = {},
     isLiked: Boolean = false,
@@ -1558,7 +1594,8 @@ private fun YouTubeEmbedPlayerContent(
                 positionMs = lyricsPositionMs,
                 onRetry = onRetryLyrics,
                 onSeekTo = onSeekTo,
-                modifier = Modifier.padding(top = 4.dp)
+                backgroundColor = lyricsCardColor,
+                modifier = Modifier.padding(top = 8.dp)
             )
         }
     }

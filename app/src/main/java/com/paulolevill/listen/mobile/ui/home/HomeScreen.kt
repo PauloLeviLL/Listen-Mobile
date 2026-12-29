@@ -131,6 +131,8 @@ import com.paulolevill.listen.mobile.ui.playlist.PlaylistScreen
 import com.paulolevill.listen.mobile.ui.profile.ProfileScreen
 import com.paulolevill.listen.mobile.ui.search.SearchScreen
 import com.paulolevill.listen.mobile.ui.settings.SettingsScreen
+import com.paulolevill.listen.mobile.ui.theme.AlbumArtworkTheme
+import com.paulolevill.listen.mobile.ui.theme.DEFAULT_ALBUM_ARTWORK_THEME
 import com.paulolevill.listen.mobile.ui.theme.ListenOnSurface
 import com.paulolevill.listen.mobile.ui.theme.ListenOnSurfaceVariant
 import com.paulolevill.listen.mobile.ui.theme.ListenSurfaceHigh
@@ -224,7 +226,8 @@ fun HomeScreen(
     queueDurationMs: Long? = null,
     likedTracksState: LikedTracksState = LikedTracksState(),
     onToggleLikeTrack: (YouTubeCatalogTrack) -> Unit = {},
-    onRefreshLikes: () -> Unit = {}
+    onRefreshLikes: () -> Unit = {},
+    artworkTheme: AlbumArtworkTheme = DEFAULT_ALBUM_ARTWORK_THEME
 ) {
     var selectedCategory by remember { mutableStateOf("Tudo") }
     val recentSearches = remember { mutableStateListOf<String>() }
@@ -590,7 +593,8 @@ fun HomeScreen(
                                             ),
                                             onToggleLike = {
                                                 onToggleLikeTrack(activeQueueItem.track.toCatalogTrack())
-                                            }
+                                            },
+                                            artworkTheme = artworkTheme
                                         )
                                     }
                                     activeQueueItem != null -> {
@@ -604,7 +608,8 @@ fun HomeScreen(
                                             onPlayPause = onPlayPause,
                                             onClick = onMiniPlayerClick,
                                             onSkipPrevious = onSkipPrevious,
-                                            onSkipNext = onSkipNext
+                                            onSkipNext = onSkipNext,
+                                            artworkTheme = artworkTheme
                                         )
                                     }
                                     activeYouTubeTrack != null -> {
@@ -621,7 +626,8 @@ fun HomeScreen(
                                             ),
                                             onToggleLike = {
                                                 onToggleLikeTrack(activeYouTubeTrack.toCatalogTrack())
-                                            }
+                                            },
+                                            artworkTheme = artworkTheme
                                         )
                                     }
                                     currentController != null &&
@@ -632,7 +638,8 @@ fun HomeScreen(
                                             onPlayPause = onPlayPause,
                                             onClick = onMiniPlayerClick,
                                             onSkipPrevious = onSkipPrevious,
-                                            onSkipNext = onSkipNext
+                                            onSkipNext = onSkipNext,
+                                            artworkTheme = artworkTheme
                                         )
                                     }
                                 }

@@ -90,6 +90,7 @@ import com.paulolevill.listen.mobile.ui.home.HomeScreen
 import com.paulolevill.listen.mobile.ui.home.components.BottomNavigationItemUi
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedAlbumUi
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedTrackUi
+import com.paulolevill.listen.mobile.ui.theme.AlbumArtworkThemeController
 import com.paulolevill.listen.mobile.ui.theme.ListenSurfaceLow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -213,6 +214,14 @@ fun PlayerScreen(
     }
     val likedTracksState by likedTracksController.state.collectAsState()
 
+    val artworkThemeController = remember(applicationContext, catalogPlaybackScope) {
+        AlbumArtworkThemeController(
+            context = applicationContext,
+            scope = catalogPlaybackScope
+        )
+    }
+    val artworkTheme by artworkThemeController.theme.collectAsState()
+
     LaunchedEffect(authState) {
         likedTracksController.setAuthenticated((authState as? AuthUiState.LoggedIn)?.user?.id)
     }
@@ -291,6 +300,24 @@ fun PlayerScreen(
         }
     }
     val sessionUiState by playbackSessionCoordinator.uiState.collectAsState()
+
+    val themeTrackKey = sessionUiState.activeYouTubeTrack?.mediaId
+        ?: sessionUiState.currentItem?.itemId
+        ?: controllerState.value?.let { ctrl ->
+            if (ctrl.queueItemCount.intValue > 0 && ctrl.currentQueueIndex.intValue >= 0) {
+                "legacy:${ctrl.currentQueueIndex.intValue}:${ctrl.currentArtworkUri.value.orEmpty()}"
+            } else {
+                null
+            }
+        }
+    val themeArtworkUrl = sessionUiState.currentItem?.artworkUri
+        ?.takeIf { it.isNotBlank() }
+        ?: sessionUiState.activeYouTubeTrack?.artworkUrl?.takeIf { it.isNotBlank() }
+        ?: controllerState.value?.currentArtworkUri?.value
+
+    LaunchedEffect(themeTrackKey, themeArtworkUrl) {
+        artworkThemeController.updateTrack(themeTrackKey, themeArtworkUrl)
+    }
     val youTubeAdapter by playbackSessionCoordinator.youTubeAdapter.collectAsState()
     val youTubeState = youTubeAdapter?.state?.collectAsState()?.value
     val youTubeClipMode = remember { mutableStateOf(false) }
@@ -769,6 +796,7 @@ fun PlayerScreen(
         likedTracksState = likedTracksState,
         onToggleLikeTrack = { track -> likedTracksController.toggleLike(track) },
         onRefreshLikes = { likedTracksController.refresh() },
+        artworkTheme = artworkTheme,
 
         modifier = Modifier
             .fillMaxSize()
@@ -826,6 +854,7 @@ fun PlayerScreen(
                 onRetryLyrics = { lyricsCoordinator.retry() },
                 likedTracksState = likedTracksState,
                 onToggleLike = { track -> likedTracksController.toggleLike(track) },
+                artworkTheme = artworkTheme,
                 onPlayAt = { index -> playbackSessionCoordinator.playAt(index) },
                 onSkipPrevious = { playbackSessionCoordinator.skipToPrevious() },
                 onSkipNext = { playbackSessionCoordinator.skipToNext() },

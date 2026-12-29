@@ -1,6 +1,8 @@
 
 package com.paulolevill.listen.mobile.ui.home.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +38,8 @@ import coil3.compose.SubcomposeAsyncImage
 import com.paulolevill.listen.mobile.playback.PlaybackController
 import com.paulolevill.listen.mobile.playback.YouTubeEmbedTrack
 import com.paulolevill.listen.mobile.ui.components.LikeHeartButton
+import com.paulolevill.listen.mobile.ui.theme.AlbumArtworkTheme
+import com.paulolevill.listen.mobile.ui.theme.DEFAULT_ALBUM_ARTWORK_THEME
 
 @Composable
 fun MiniPlayer(
@@ -43,6 +48,7 @@ fun MiniPlayer(
     onClick: () -> Unit,
     onSkipPrevious: () -> Unit = {},
     onSkipNext: () -> Unit = {},
+    artworkTheme: AlbumArtworkTheme = DEFAULT_ALBUM_ARTWORK_THEME,
     modifier: Modifier = Modifier
 ) {
     val position = controller.currentPosition.value
@@ -57,6 +63,7 @@ fun MiniPlayer(
         onSkipPrevious = onSkipPrevious,
         onSkipNext = onSkipNext,
         onClick = onClick,
+        artworkTheme = artworkTheme,
         modifier = modifier
     )
 }
@@ -75,6 +82,7 @@ fun QueueMiniPlayer(
     onSkipNext: () -> Unit = {},
     isLiked: Boolean = false,
     onToggleLike: (() -> Unit)? = null,
+    artworkTheme: AlbumArtworkTheme = DEFAULT_ALBUM_ARTWORK_THEME,
     modifier: Modifier = Modifier
 ) {
     val progress = if (durationMs != null && durationMs > 0L && positionMs != null) {
@@ -94,6 +102,7 @@ fun QueueMiniPlayer(
         onClick = onClick,
         isLiked = isLiked,
         onToggleLike = onToggleLike,
+        artworkTheme = artworkTheme,
         modifier = modifier
     )
 }
@@ -111,13 +120,20 @@ private fun MiniPlayerContent(
     onClick: () -> Unit,
     isLiked: Boolean = false,
     onToggleLike: (() -> Unit)? = null,
+    artworkTheme: AlbumArtworkTheme = DEFAULT_ALBUM_ARTWORK_THEME,
     modifier: Modifier = Modifier
 ) {
+    val backgroundColor by animateColorAsState(
+        targetValue = artworkTheme.lyricsAccentColor,
+        animationSpec = tween(durationMillis = 360),
+        label = "miniPlayerBg"
+    )
+
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF6E1315))
+            .background(backgroundColor)
             .clickable(onClick = onClick)
     ) {
         Row(
@@ -134,7 +150,7 @@ private fun MiniPlayerContent(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(RoundedCornerShape(7.dp))
-                    .background(Color(0xFF8B292B)),
+                    .background(Color.Black.copy(alpha = 0.25f)),
                 contentAlignment = Alignment.Center
             ) {
                 if (!artwork.isNullOrBlank()) {
@@ -163,7 +179,7 @@ private fun MiniPlayerContent(
 
                 Text(
                     text = artist,
-                    color = Color(0xFFE5B8B9),
+                    color = Color.White.copy(alpha = 0.78f),
                     fontSize = 11.sp,
                     lineHeight = 14.sp,
                     maxLines = 1,
@@ -216,17 +232,23 @@ fun YouTubeMiniPlayer(
     onSkipNext: () -> Unit = {},
     isLiked: Boolean = false,
     onToggleLike: (() -> Unit)? = null,
+    artworkTheme: AlbumArtworkTheme = DEFAULT_ALBUM_ARTWORK_THEME,
     modifier: Modifier = Modifier
 ) {
     val title = track.title.orEmpty().ifBlank { "Faixa sem título" }
     val artist = track.artist.orEmpty()
     val artwork = track.artworkUrl
+    val backgroundColor by animateColorAsState(
+        targetValue = artworkTheme.lyricsAccentColor,
+        animationSpec = tween(durationMillis = 360),
+        label = "youTubeMiniPlayerBg"
+    )
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF6E1315))
+            .background(backgroundColor)
             .clickable(onClick = onClick)
     ) {
         Row(
@@ -243,7 +265,7 @@ fun YouTubeMiniPlayer(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(RoundedCornerShape(7.dp))
-                    .background(Color(0xFF8B292B)),
+                    .background(Color.Black.copy(alpha = 0.25f)),
                 contentAlignment = Alignment.Center
             ) {
                 if (!artwork.isNullOrBlank()) {
@@ -272,7 +294,7 @@ fun YouTubeMiniPlayer(
 
                 Text(
                     text = artist.ifBlank { "YouTube" },
-                    color = Color(0xFFE5B8B9),
+                    color = Color.White.copy(alpha = 0.78f),
                     fontSize = 11.sp,
                     lineHeight = 14.sp,
                     maxLines = 1,
