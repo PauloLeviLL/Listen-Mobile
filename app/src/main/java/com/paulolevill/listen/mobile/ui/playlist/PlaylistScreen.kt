@@ -55,9 +55,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.paulolevill.listen.mobile.data.likes.LikedTracksState
 import com.paulolevill.listen.mobile.data.playlist.Playlist
 import com.paulolevill.listen.mobile.data.playlist.PlaylistDetailUiState
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
+import com.paulolevill.listen.mobile.ui.components.LikeHeartButton
 import coil3.compose.SubcomposeAsyncImage
 
 private val PlaylistBackground = Color(0xFF141414)
@@ -118,6 +120,8 @@ fun PlaylistScreen(
     onDelete: () -> Unit = {},
     detailState: PlaylistDetailUiState = PlaylistDetailUiState.Idle,
     onDetailRetry: () -> Unit = {},
+    likedTracksState: LikedTracksState = LikedTracksState(),
+    onToggleLike: ((YouTubeCatalogTrack) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -490,7 +494,9 @@ fun PlaylistScreen(
                     RemotePlaylistTracksSection(
                         detailState = detailState,
                         onAddTracks = onAddTracks,
-                        onRetry = onDetailRetry
+                        onRetry = onDetailRetry,
+                        likedTracksState = likedTracksState,
+                        onToggleLike = onToggleLike
                     )
                 } else {
                     Row(
@@ -719,7 +725,9 @@ fun PlaylistScreen(
 private fun RemotePlaylistTracksSection(
     detailState: PlaylistDetailUiState,
     onAddTracks: () -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    likedTracksState: LikedTracksState,
+    onToggleLike: ((YouTubeCatalogTrack) -> Unit)?
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -801,7 +809,11 @@ private fun RemotePlaylistTracksSection(
                         .padding(vertical = 8.dp)
                 ) {
                     detailState.tracks.forEach { track ->
-                        PlaylistTrackRow(track = track)
+                        PlaylistTrackRow(
+                            track = track,
+                            isLiked = likedTracksState.isLiked(track),
+                            onToggleLike = onToggleLike?.let { callback -> { callback(track) } }
+                        )
                     }
                 }
             }
@@ -872,12 +884,14 @@ private fun PlaylistTracksEmptyState(
 
 @Composable
 private fun PlaylistTrackRow(
-    track: YouTubeCatalogTrack
+    track: YouTubeCatalogTrack,
+    isLiked: Boolean,
+    onToggleLike: (() -> Unit)?
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -914,6 +928,14 @@ private fun PlaylistTrackRow(
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        if (onToggleLike != null) {
+            LikeHeartButton(
+                isLiked = isLiked,
+                onClick = onToggleLike,
+                inactiveTint = PlaylistSecondaryText
             )
         }
     }

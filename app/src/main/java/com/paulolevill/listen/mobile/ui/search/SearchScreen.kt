@@ -47,10 +47,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.paulolevill.listen.mobile.data.likes.LikedTracksState
 import com.paulolevill.listen.mobile.data.remote.CatalogSearchUiState
 import com.paulolevill.listen.mobile.data.remote.dto.ArtistCardDto
 import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
+import com.paulolevill.listen.mobile.ui.components.LikeHeartButton
 import coil3.compose.SubcomposeAsyncImage
 import kotlinx.coroutines.delay
 
@@ -77,6 +79,8 @@ fun SearchScreen(
     onQueryChange: (String) -> Unit = {},
     lastSearchedQuery: String = "",
     onLastSearchedQueryChange: (String) -> Unit = {},
+    likedTracksState: LikedTracksState = LikedTracksState(),
+    onToggleLike: ((YouTubeCatalogTrack) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var manualFetchNonce by remember { mutableIntStateOf(0) }
@@ -312,7 +316,9 @@ fun SearchScreen(
                         onRetry = { retrySearch() },
                         onArtistClick = onArtistClick,
                         onCatalogAlbumClick = onCatalogAlbumClick,
-                        onTrackClick = onTrackClick
+                        onTrackClick = onTrackClick,
+                        likedTracksState = likedTracksState,
+                        onToggleLike = onToggleLike
                     )
                 }
             }
@@ -329,7 +335,9 @@ private fun SearchResultsSection(
     onRetry: () -> Unit,
     onArtistClick: (ArtistCardDto) -> Unit,
     onCatalogAlbumClick: (RecommendedAlbumResponse) -> Unit,
-    onTrackClick: (YouTubeCatalogTrack) -> Unit
+    onTrackClick: (YouTubeCatalogTrack) -> Unit,
+    likedTracksState: LikedTracksState,
+    onToggleLike: ((YouTubeCatalogTrack) -> Unit)?
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
@@ -398,7 +406,14 @@ private fun SearchResultsSection(
                     if (data.tracks.isNotEmpty()) {
                         ResultSectionTitle("Músicas")
                         Spacer(modifier = Modifier.height(10.dp))
-                        data.tracks.forEach { track -> TrackResultRow(track, onClick = { onTrackClick(track) }) }
+                        data.tracks.forEach { track ->
+                            TrackResultRow(
+                                track = track,
+                                isLiked = likedTracksState.isLiked(track),
+                                onToggleLike = onToggleLike?.let { callback -> { callback(track) } },
+                                onClick = { onTrackClick(track) }
+                            )
+                        }
                         Spacer(modifier = Modifier.height(18.dp))
                     }
 
@@ -435,7 +450,12 @@ private fun ResultSectionTitle(title: String) {
 }
 
 @Composable
-private fun TrackResultRow(track: YouTubeCatalogTrack, onClick: () -> Unit) {
+private fun TrackResultRow(
+    track: YouTubeCatalogTrack,
+    isLiked: Boolean,
+    onToggleLike: (() -> Unit)?,
+    onClick: () -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -468,6 +488,14 @@ private fun TrackResultRow(track: YouTubeCatalogTrack, onClick: () -> Unit) {
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        if (onToggleLike != null) {
+            LikeHeartButton(
+                isLiked = isLiked,
+                onClick = onToggleLike,
+                inactiveTint = SearchMuted
             )
         }
     }

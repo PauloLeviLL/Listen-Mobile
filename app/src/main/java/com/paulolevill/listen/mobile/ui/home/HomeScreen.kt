@@ -85,6 +85,9 @@ import androidx.media3.common.util.UnstableApi
 import com.paulolevill.listen.mobile.data.auth.AuthEvent
 import com.paulolevill.listen.mobile.data.auth.AuthSession
 import com.paulolevill.listen.mobile.data.auth.AuthUiState
+import com.paulolevill.listen.mobile.data.likes.LikedTracksState
+import com.paulolevill.listen.mobile.data.likes.likeKey
+import com.paulolevill.listen.mobile.data.likes.toCatalogTrack
 import com.paulolevill.listen.mobile.data.playlist.LocalPlaylistAvailability
 import com.paulolevill.listen.mobile.data.playlist.Playlist
 import com.paulolevill.listen.mobile.data.playlist.PlaylistDetailUiState
@@ -100,6 +103,7 @@ import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
 import com.paulolevill.listen.mobile.data.remote.toRecommendedAlbumsUi
 import com.paulolevill.listen.mobile.data.remote.toRecommendedTracksUi
+import com.paulolevill.listen.mobile.data.remote.toCatalogTrack
 import com.paulolevill.listen.mobile.playback.PlaybackController
 import com.paulolevill.listen.mobile.playback.PlaybackQueueItem
 import com.paulolevill.listen.mobile.playback.YouTubeEmbedTrack
@@ -107,6 +111,7 @@ import com.paulolevill.listen.mobile.ui.album.AlbumScreen
 import com.paulolevill.listen.mobile.ui.artist.ArtistScreen
 import com.paulolevill.listen.mobile.ui.auth.AuthMode
 import com.paulolevill.listen.mobile.ui.auth.AuthScreen
+import com.paulolevill.listen.mobile.ui.components.LikeHeartButton
 import com.paulolevill.listen.mobile.ui.home.components.BottomNavigationBar
 import com.paulolevill.listen.mobile.ui.home.components.BottomNavigationItemUi
 import com.paulolevill.listen.mobile.ui.home.components.CategoryFilters
@@ -216,7 +221,10 @@ fun HomeScreen(
     activeQueueItem: PlaybackQueueItem? = null,
     isQueuePlaying: Boolean = false,
     queuePositionMs: Long? = null,
-    queueDurationMs: Long? = null
+    queueDurationMs: Long? = null,
+    likedTracksState: LikedTracksState = LikedTracksState(),
+    onToggleLikeTrack: (YouTubeCatalogTrack) -> Unit = {},
+    onRefreshLikes: () -> Unit = {}
 ) {
     var selectedCategory by remember { mutableStateOf("Tudo") }
     val recentSearches = remember { mutableStateListOf<String>() }
@@ -248,7 +256,11 @@ fun HomeScreen(
     }
 
     fun retryHomeFeed() {
-        homeFeedController.refresh()
+        if (homeFeedState.selectedFilter == HomeFeedFilter.LIKED) {
+            onRefreshLikes()
+        } else {
+            homeFeedController.refresh()
+        }
     }
 
     var isCreateExpanded by remember { mutableStateOf(false) }
@@ -330,6 +342,8 @@ fun HomeScreen(
                                 onBack = onCatalogAlbumBack,
                                 onTrackClick = onCatalogTrackClick,
                                 onPlayAlbum = onCatalogAlbumPlay,
+                                likedTracksState = likedTracksState,
+                                onToggleLike = onToggleLikeTrack,
                                 modifier = Modifier.weight(1f)
                             )
                         } else if (selectedArtist != null) {
@@ -339,6 +353,8 @@ fun HomeScreen(
                                 onCatalogAlbumClick = onCatalogAlbumClick,
                                 onTrackClick = onCatalogTrackClick,
                                 onRelatedArtistClick = onRelatedArtistClick,
+                                likedTracksState = likedTracksState,
+                                onToggleLike = onToggleLikeTrack,
                                 modifier = Modifier.weight(1f)
                             )
                         } else if (isSettingsOpen) {
@@ -368,6 +384,8 @@ fun HomeScreen(
                                 onDelete = onPlaylistDelete,
                                 detailState = playlistDetailState,
                                 onDetailRetry = onRetryPlaylistDetail,
+                                likedTracksState = likedTracksState,
+                                onToggleLike = onToggleLikeTrack,
                                 modifier = Modifier.weight(1f)
                             )
                         } else {
@@ -404,6 +422,8 @@ fun HomeScreen(
                                         onQueryChange = { searchQuery = it },
                                         lastSearchedQuery = lastSearchedQuery,
                                         onLastSearchedQueryChange = { lastSearchedQuery = it },
+                                        likedTracksState = likedTracksState,
+                                        onToggleLike = onToggleLikeTrack,
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -450,18 +470,18 @@ fun HomeScreen(
                                         selectedFilter = homeFeedState.selectedFilter,
                                         recommendationsState = homeFeedState.recommendationsState,
                                         trendingState = homeFeedState.trendingState,
-                                        likedState = homeFeedState.likedState,
+                                        likedState = likedTracksState.loadState,
                                         historyState = homeFeedState.historyState,
                                         recommendations = homeFeedState.recommendations,
                                         trendingTracks = homeFeedState.trending,
-                                        likedTracks = homeFeedState.liked,
+                                        likedTracks = likedTracksState.likedTracks.toRecommendedTracksUi(),
                                         historyTracks = homeFeedState.history,
-                                        likedIds = homeFeedState.likedIds,
+                                        likedIds = likedTracksState.likedKeys,
                                         fallbackTracks = tracks,
                                         fallbackAlbums = albums,
                                         onRetry = { retryHomeFeed() },
                                         onTrackClick = onTrackClick,
-                                        onToggleLike = { track -> homeFeedController.toggleLike(track) },
+                                        onToggleLike = { track -> onToggleLikeTrack(track.toCatalogTrack()) },
                                         onPlayTrackList = { list -> list.firstOrNull()?.let(onTrackClick) },
                                         onPlayRecommendations = onPlayRecommendations,
                                         onQueueClick = onQueueClick,
@@ -563,7 +583,14 @@ fun HomeScreen(
                                             isPlaying = isQueuePlaying,
                                             onPlayPause = onPlayPause,
                                             onSkipPrevious = onSkipPrevious,
-                                            onSkipNext = onSkipNext
+                                            onSkipNext = onSkipNext,
+                                            isLiked = likedTracksState.isLiked(
+                                                activeQueueItem.track.provider,
+                                                activeQueueItem.track.externalId
+                                            ),
+                                            onToggleLike = {
+                                                onToggleLikeTrack(activeQueueItem.track.toCatalogTrack())
+                                            }
                                         )
                                     }
                                     activeQueueItem != null -> {
@@ -587,7 +614,14 @@ fun HomeScreen(
                                             isPlaying = isQueuePlaying,
                                             onPlayPause = onPlayPause,
                                             onSkipPrevious = onSkipPrevious,
-                                            onSkipNext = onSkipNext
+                                            onSkipNext = onSkipNext,
+                                            isLiked = likedTracksState.isLiked(
+                                                activeYouTubeTrack.provider,
+                                                activeYouTubeTrack.externalId
+                                            ),
+                                            onToggleLike = {
+                                                onToggleLikeTrack(activeYouTubeTrack.toCatalogTrack())
+                                            }
                                         )
                                     }
                                     currentController != null &&
@@ -1072,7 +1106,7 @@ private fun HomeTrackColumnsSection(
                         columnTracks.forEach { track ->
                             HomeCompactTrackRow(
                                 track = track,
-                                isLiked = track.id in likedIds,
+                                isLiked = track.likeKey()?.let { it in likedIds } ?: false,
                                 onClick = { onTrackClick(track) },
                                 onToggleLike = { onToggleLike(track) },
                                 onQueueClick = onQueueClick
@@ -1154,6 +1188,15 @@ private fun HomeCompactTrackRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
+
+        LikeHeartButton(
+            isLiked = isLiked,
+            onClick = onToggleLike,
+            iconSize = 18.dp,
+            touchSize = 34.dp,
+            inactiveTint = Color(0xFFA1A1AA),
+            activeTint = Color.White
+        )
 
         Box {
             IconButton(

@@ -34,6 +34,7 @@ import com.paulolevill.listen.mobile.R
 import coil3.compose.SubcomposeAsyncImage
 import com.paulolevill.listen.mobile.playback.PlaybackController
 import com.paulolevill.listen.mobile.playback.YouTubeEmbedTrack
+import com.paulolevill.listen.mobile.ui.components.LikeHeartButton
 
 @Composable
 fun MiniPlayer(
@@ -72,6 +73,8 @@ fun QueueMiniPlayer(
     onClick: () -> Unit,
     onSkipPrevious: () -> Unit = {},
     onSkipNext: () -> Unit = {},
+    isLiked: Boolean = false,
+    onToggleLike: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val progress = if (durationMs != null && durationMs > 0L && positionMs != null) {
@@ -89,6 +92,8 @@ fun QueueMiniPlayer(
         onSkipPrevious = onSkipPrevious,
         onSkipNext = onSkipNext,
         onClick = onClick,
+        isLiked = isLiked,
+        onToggleLike = onToggleLike,
         modifier = modifier
     )
 }
@@ -104,6 +109,8 @@ private fun MiniPlayerContent(
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
     onClick: () -> Unit,
+    isLiked: Boolean = false,
+    onToggleLike: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -164,6 +171,17 @@ private fun MiniPlayerContent(
                 )
             }
 
+            if (onToggleLike != null) {
+                LikeHeartButton(
+                    isLiked = isLiked,
+                    onClick = onToggleLike,
+                    iconSize = 18.dp,
+                    touchSize = 32.dp,
+                    inactiveTint = Color.White.copy(alpha = 0.72f),
+                    activeTint = Color.White
+                )
+            }
+
             MiniPlayerTransportControls(
                 isPlaying = isPlaying,
                 onPlayPause = onPlayPause,
@@ -196,6 +214,8 @@ fun YouTubeMiniPlayer(
     onPlayPause: () -> Unit = {},
     onSkipPrevious: () -> Unit = {},
     onSkipNext: () -> Unit = {},
+    isLiked: Boolean = false,
+    onToggleLike: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val title = track.title.orEmpty().ifBlank { "Faixa sem título" }
@@ -257,6 +277,17 @@ fun YouTubeMiniPlayer(
                     lineHeight = 14.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (onToggleLike != null) {
+                LikeHeartButton(
+                    isLiked = isLiked,
+                    onClick = onToggleLike,
+                    iconSize = 18.dp,
+                    touchSize = 32.dp,
+                    inactiveTint = Color.White.copy(alpha = 0.72f),
+                    activeTint = Color.White
                 )
             }
 

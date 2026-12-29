@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.SubcomposeAsyncImage
+import com.paulolevill.listen.mobile.data.likes.LikedTracksState
 import com.paulolevill.listen.mobile.data.remote.ArtistProfileUiState
 import com.paulolevill.listen.mobile.data.remote.CatalogArtistRepository
 import com.paulolevill.listen.mobile.data.remote.DiscographyUiState
@@ -57,6 +58,7 @@ import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
 import com.paulolevill.listen.mobile.data.remote.loadArtistDiscographyUiState
 import com.paulolevill.listen.mobile.data.remote.loadArtistProfileUiState
+import com.paulolevill.listen.mobile.ui.components.LikeHeartButton
 import com.paulolevill.listen.mobile.ui.theme.ListenBackground
 import com.paulolevill.listen.mobile.ui.theme.ListenOnSurface
 import com.paulolevill.listen.mobile.ui.theme.ListenOnSurfaceVariant
@@ -74,6 +76,8 @@ fun ArtistScreen(
     onCatalogAlbumClick: (RecommendedAlbumResponse) -> Unit = {},
     onTrackClick: (YouTubeCatalogTrack) -> Unit = {},
     onRelatedArtistClick: (ArtistCardDto) -> Unit = {},
+    likedTracksState: LikedTracksState = LikedTracksState(),
+    onToggleLike: ((YouTubeCatalogTrack) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val repository = remember { CatalogArtistRepository() }
@@ -148,7 +152,9 @@ fun ArtistScreen(
                     Spacer(modifier = Modifier.height(22.dp))
                     PopularTracksSection(
                         tracks = current.profile.topTracks,
-                        onTrackClick = onTrackClick
+                        onTrackClick = onTrackClick,
+                        likedTracksState = likedTracksState,
+                        onToggleLike = onToggleLike
                     )
                     Spacer(modifier = Modifier.height(24.dp))
                     DiscographySection(
@@ -160,7 +166,9 @@ fun ArtistScreen(
                         Spacer(modifier = Modifier.height(24.dp))
                         SinglesSection(
                             tracks = current.profile.singles,
-                            onTrackClick = onTrackClick
+                            onTrackClick = onTrackClick,
+                            likedTracksState = likedTracksState,
+                            onToggleLike = onToggleLike
                         )
                     }
                     if (current.profile.relatedArtists.isNotEmpty()) {
@@ -456,7 +464,9 @@ private fun ArtistErrorContent(
 @Composable
 private fun PopularTracksSection(
     tracks: List<YouTubeCatalogTrack>,
-    onTrackClick: (YouTubeCatalogTrack) -> Unit = {}
+    onTrackClick: (YouTubeCatalogTrack) -> Unit = {},
+    likedTracksState: LikedTracksState = LikedTracksState(),
+    onToggleLike: ((YouTubeCatalogTrack) -> Unit)? = null
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         ArtistSectionTitle(title = "Top músicas")
@@ -473,6 +483,8 @@ private fun PopularTracksSection(
                     ArtistTrackRow(
                         index = index + 1,
                         track = track,
+                        isLiked = likedTracksState.isLiked(track),
+                        onToggleLike = onToggleLike?.let { callback -> { callback(track) } },
                         onTrackClick = onTrackClick
                     )
                 }
@@ -485,6 +497,8 @@ private fun PopularTracksSection(
 private fun ArtistTrackRow(
     index: Int,
     track: YouTubeCatalogTrack,
+    isLiked: Boolean,
+    onToggleLike: (() -> Unit)?,
     onTrackClick: (YouTubeCatalogTrack) -> Unit = {}
 ) {
     val trackImageUrl = remember(track.artworkUrl) { resolveArtistImageUrl(track.artworkUrl) }
@@ -543,6 +557,14 @@ private fun ArtistTrackRow(
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        if (onToggleLike != null) {
+            LikeHeartButton(
+                isLiked = isLiked,
+                onClick = onToggleLike,
+                inactiveTint = ListenOnSurfaceVariant
             )
         }
     }
@@ -700,7 +722,9 @@ private fun ArtistAlbumCard(
 @Composable
 private fun SinglesSection(
     tracks: List<YouTubeCatalogTrack>,
-    onTrackClick: (YouTubeCatalogTrack) -> Unit = {}
+    onTrackClick: (YouTubeCatalogTrack) -> Unit = {},
+    likedTracksState: LikedTracksState = LikedTracksState(),
+    onToggleLike: ((YouTubeCatalogTrack) -> Unit)? = null
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         ArtistSectionTitle(title = "Singles")
@@ -712,10 +736,12 @@ private fun SinglesSection(
         ) {
             items(
                 items = tracks,
-                key = { "${it.title}_${it.artist}" }
+                key = { "${it.provider}:${it.externalId}_${it.title}_${it.artist}" }
             ) { track ->
                 ArtistSingleCard(
                     track = track,
+                    isLiked = likedTracksState.isLiked(track),
+                    onToggleLike = onToggleLike?.let { callback -> { callback(track) } },
                     onClick = { onTrackClick(track) }
                 )
             }
@@ -726,6 +752,8 @@ private fun SinglesSection(
 @Composable
 private fun ArtistSingleCard(
     track: YouTubeCatalogTrack,
+    isLiked: Boolean,
+    onToggleLike: (() -> Unit)?,
     onClick: () -> Unit
 ) {
     val trackImageUrl = remember(track.artworkUrl) { resolveArtistImageUrl(track.artworkUrl) }
@@ -758,24 +786,41 @@ private fun ArtistSingleCard(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        Text(
-            text = track.title.ifBlank { "Single sem título" },
-            color = ListenOnSurface,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = track.title.ifBlank { "Single sem título" },
+                    color = ListenOnSurface,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
 
-        Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(2.dp))
 
-        Text(
-            text = track.artist.ifBlank { "Artista desconhecido" },
-            color = ListenOnSurfaceVariant,
-            fontSize = 12.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+                Text(
+                    text = track.artist.ifBlank { "Artista desconhecido" },
+                    color = ListenOnSurfaceVariant,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (onToggleLike != null) {
+                LikeHeartButton(
+                    isLiked = isLiked,
+                    onClick = onToggleLike,
+                    iconSize = 16.dp,
+                    touchSize = 28.dp,
+                    inactiveTint = ListenOnSurfaceVariant
+                )
+            }
+        }
     }
 }
 

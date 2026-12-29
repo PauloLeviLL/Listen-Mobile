@@ -11,12 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -97,38 +92,6 @@ fun RecommendedTrackCard(
                     RecommendedCoverFallback()
                 }
             }
-
-            if (onLikeClick != null) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(2.dp)
-                        .clip(CircleShape)
-                        .background(Color(0x66000000))
-                        .clickable(onClick = onLikeClick)
-                        .padding(3.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (isLiked) {
-                            Icons.Filled.Favorite
-                        } else {
-                            Icons.Outlined.FavoriteBorder
-                        },
-                        contentDescription = if (isLiked) {
-                            "Descurtir"
-                        } else {
-                            "Curtir"
-                        },
-                        tint = if (isLiked) {
-                            Color(0xFFFF5252)
-                        } else {
-                            Color.White
-                        },
-                        modifier = Modifier.size(12.dp)
-                    )
-                }
-            }
         }
 
         Column(
@@ -152,6 +115,15 @@ fun RecommendedTrackCard(
                 lineHeight = 14.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        if (onLikeClick != null) {
+            com.paulolevill.listen.mobile.ui.components.LikeHeartButton(
+                isLiked = isLiked,
+                onClick = onLikeClick,
+                iconSize = 17.dp,
+                touchSize = 30.dp
             )
         }
     }

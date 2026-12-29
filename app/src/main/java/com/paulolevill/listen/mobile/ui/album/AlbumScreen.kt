@@ -38,6 +38,7 @@ import androidx.compose.ui.layout.ContentScale
 import coil3.compose.SubcomposeAsyncImage
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.paulolevill.listen.mobile.data.likes.LikedTracksState
 import com.paulolevill.listen.mobile.data.remote.AlbumUiState
 import com.paulolevill.listen.mobile.data.remote.CatalogAlbumRepository
 import com.paulolevill.listen.mobile.data.remote.loadAlbumUiState
@@ -45,6 +46,7 @@ import com.paulolevill.listen.mobile.data.remote.ApiResult
 import com.paulolevill.listen.mobile.data.remote.dto.AlbumTracklistResponse
 import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
+import com.paulolevill.listen.mobile.ui.components.LikeHeartButton
 import com.paulolevill.listen.mobile.ui.theme.ListenBackground
 import com.paulolevill.listen.mobile.ui.theme.ListenOnSurface
 import com.paulolevill.listen.mobile.ui.theme.ListenOnSurfaceVariant
@@ -59,6 +61,8 @@ fun AlbumScreen(
     onBack: () -> Unit,
     onTrackClick: (com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack) -> Unit = {},
     onPlayAlbum: (List<com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack>) -> Unit = {},
+    likedTracksState: LikedTracksState = LikedTracksState(),
+    onToggleLike: ((YouTubeCatalogTrack) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val repository = remember { CatalogAlbumRepository() }
@@ -165,7 +169,9 @@ fun AlbumScreen(
                     AlbumTrackList(
                         tracks = current.tracklist.tracks,
                         onTrackClick = onTrackClick,
-                        albumArtworkUrl = album.artworkUrl
+                        albumArtworkUrl = album.artworkUrl,
+                        likedTracksState = likedTracksState,
+                        onToggleLike = onToggleLike
                     )
                 }
             }
@@ -374,7 +380,9 @@ private fun AlbumPartialNotice() {
 private fun AlbumTrackList(
     tracks: List<YouTubeCatalogTrack>,
     onTrackClick: (YouTubeCatalogTrack) -> Unit = {},
-    albumArtworkUrl: String = ""
+    albumArtworkUrl: String = "",
+    likedTracksState: LikedTracksState = LikedTracksState(),
+    onToggleLike: ((YouTubeCatalogTrack) -> Unit)? = null
 ) {
     Column(
         modifier = Modifier
@@ -386,7 +394,9 @@ private fun AlbumTrackList(
                 position = index + 1,
                 track = track,
                 onClick = { onTrackClick(track) },
-                albumArtworkUrl = albumArtworkUrl
+                albumArtworkUrl = albumArtworkUrl,
+                isLiked = likedTracksState.isLiked(track),
+                onToggleLike = onToggleLike?.let { callback -> { callback(track) } }
             )
             Spacer(modifier = Modifier.height(8.dp))
         }
@@ -398,7 +408,9 @@ private fun AlbumTrackRow(
     position: Int,
     track: YouTubeCatalogTrack,
     onClick: () -> Unit = {},
-    albumArtworkUrl: String = ""
+    albumArtworkUrl: String = "",
+    isLiked: Boolean = false,
+    onToggleLike: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier
@@ -453,13 +465,23 @@ private fun AlbumTrackRow(
             )
         }
 
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(8.dp))
 
         Text(
             text = formatTrackDuration(track.durationSeconds),
             color = ListenOnSurfaceVariant,
             fontSize = 11.sp
         )
+
+        if (onToggleLike != null) {
+            LikeHeartButton(
+                isLiked = isLiked,
+                onClick = onToggleLike,
+                iconSize = 17.dp,
+                touchSize = 30.dp,
+                inactiveTint = ListenOnSurfaceVariant
+            )
+        }
     }
 }
 

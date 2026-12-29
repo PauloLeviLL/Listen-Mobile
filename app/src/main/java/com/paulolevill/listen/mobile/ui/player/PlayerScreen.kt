@@ -54,6 +54,7 @@ import androidx.media3.common.Player
 import com.paulolevill.listen.mobile.R
 import com.paulolevill.listen.mobile.data.auth.AuthSession
 import com.paulolevill.listen.mobile.data.auth.AuthUiState
+import com.paulolevill.listen.mobile.data.likes.LikedTracksController
 import com.paulolevill.listen.mobile.data.lyrics.LyricsCoordinator
 import com.paulolevill.listen.mobile.data.lyrics.LyricsRequest
 import com.paulolevill.listen.mobile.data.playlist.Playlist
@@ -66,6 +67,7 @@ import com.paulolevill.listen.mobile.data.playlist.PlaylistWriteResult
 import com.paulolevill.listen.mobile.data.playlist.RemotePlaylistRepository
 import com.paulolevill.listen.mobile.data.playlist.SharedPreferencesPlaylistCoverStore
 import com.paulolevill.listen.mobile.data.remote.ApiClient
+import com.paulolevill.listen.mobile.data.remote.HomeFeedRepository
 import com.paulolevill.listen.mobile.data.remote.PlaybackResolutionRepository
 import com.paulolevill.listen.mobile.data.remote.TrackLyricsRepository
 import com.paulolevill.listen.mobile.data.remote.TrackRecommendationsRepository
@@ -200,6 +202,19 @@ fun PlayerScreen(
     // expirada: Toast, sem alterar o layout aprovado.
     fun showWriteError(message: String) {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
+
+    val likedTracksController = remember(catalogPlaybackScope) {
+        LikedTracksController(
+            repository = HomeFeedRepository(),
+            scope = catalogPlaybackScope,
+            onFeedback = ::showWriteError
+        )
+    }
+    val likedTracksState by likedTracksController.state.collectAsState()
+
+    LaunchedEffect(authState) {
+        likedTracksController.setAuthenticated((authState as? AuthUiState.LoggedIn)?.user?.id)
     }
 
     val playbackSessionCoordinator = remember(context) {
@@ -751,6 +766,9 @@ fun PlayerScreen(
         isQueuePlaying = sessionUiState.isPlaying,
         queuePositionMs = sessionUiState.positionMs,
         queueDurationMs = sessionUiState.durationMs,
+        likedTracksState = likedTracksState,
+        onToggleLikeTrack = { track -> likedTracksController.toggleLike(track) },
+        onRefreshLikes = { likedTracksController.refresh() },
 
         modifier = Modifier
             .fillMaxSize()
@@ -806,6 +824,8 @@ fun PlayerScreen(
                 errorMessage = sessionUiState.errorMessage,
                 lyricsState = lyricsState,
                 onRetryLyrics = { lyricsCoordinator.retry() },
+                likedTracksState = likedTracksState,
+                onToggleLike = { track -> likedTracksController.toggleLike(track) },
                 onPlayAt = { index -> playbackSessionCoordinator.playAt(index) },
                 onSkipPrevious = { playbackSessionCoordinator.skipToPrevious() },
                 onSkipNext = { playbackSessionCoordinator.skipToNext() },

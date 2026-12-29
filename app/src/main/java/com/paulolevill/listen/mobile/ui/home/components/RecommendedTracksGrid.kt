@@ -49,7 +49,10 @@ fun RecommendedTracksGrid(
                             onTrackClick(track)
                         },
                         modifier = Modifier.weight(1f),
-                        isLiked = track.id in likedIds,
+                        isLiked = com.paulolevill.listen.mobile.data.likes.trackLikeKey(
+                            track.provider,
+                            track.externalId
+                        )?.let { it in likedIds } ?: false,
                         onLikeClick = onLikeClick?.let { callback ->
                             {
                                 callback(track)
