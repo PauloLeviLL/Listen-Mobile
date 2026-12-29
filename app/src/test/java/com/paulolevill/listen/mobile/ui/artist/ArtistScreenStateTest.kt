@@ -103,4 +103,27 @@ class ArtistScreenStateTest {
             (loaded.discography as DiscographyUiState.Success).albums.single().id
         )
     }
+
+    @Test
+    fun resolveArtistImageUrlAcceptsValidHttpAndHttpsUrlsAndTrimsWhitespace() {
+        assertEquals(
+            "https://yt3.googleusercontent.com/artist-banner=w2560",
+            resolveArtistImageUrl("  https://yt3.googleusercontent.com/artist-banner=w2560  ")
+        )
+        assertEquals(
+            "http://img.example.com/avatar.jpg",
+            resolveArtistImageUrl("http://img.example.com/avatar.jpg")
+        )
+    }
+
+    @Test
+    fun resolveArtistImageUrlRejectsEmptyRelativeAndUnsupportedUrls() {
+        assertNull(resolveArtistImageUrl(null))
+        assertNull(resolveArtistImageUrl(""))
+        assertNull(resolveArtistImageUrl("   "))
+        assertNull(resolveArtistImageUrl("/relative/path.jpg"))
+        assertNull(resolveArtistImageUrl("ftp://img.example.com/avatar.jpg"))
+        assertNull(resolveArtistImageUrl("not a valid url"))
+        assertNull(resolveArtistImageUrl("https:///missing-host.jpg"))
+    }
 }

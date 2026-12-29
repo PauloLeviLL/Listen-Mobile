@@ -1,6 +1,7 @@
 package com.paulolevill.listen.mobile.ui.artist
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,10 +34,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.SubcomposeAsyncImage
+import java.net.URI
 import com.paulolevill.listen.mobile.data.remote.ArtistProfileUiState
 import com.paulolevill.listen.mobile.data.remote.CatalogArtistRepository
 import com.paulolevill.listen.mobile.data.remote.DiscographyUiState
@@ -178,46 +183,71 @@ private fun ArtistTopBar(onBack: () -> Unit) {
 
 @Composable
 private fun ArtistHeader(profile: ArtistProfileResponse) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    val bannerUrl = remember(profile.bannerUrl) { resolveArtistImageUrl(profile.bannerUrl) }
+    val avatarUrl = remember(profile.avatarUrl) { resolveArtistImageUrl(profile.avatarUrl) }
+    val artistName = profile.name.ifBlank { "Artista" }
+    val artistSubtitle = profile.subtitle.ifBlank { "Artista" }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(220.dp)
+            .background(ListenBackground)
+    ) {
+        ArtistBannerBackdrop(
+            artistName = artistName,
+            bannerUrl = bannerUrl,
+            modifier = Modifier.fillMaxSize()
+        )
+
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(140.dp)
+                .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        listOf(ListenSurfaceHigh, ListenSurfaceLow)
+                        0.0f to ListenBackground.copy(alpha = 0.28f),
+                        0.45f to Color.Transparent,
+                        0.78f to ListenBackground.copy(alpha = 0.72f),
+                        1.0f to ListenBackground
+                    )
+                )
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        0.0f to ListenBackground.copy(alpha = 0.55f),
+                        0.22f to Color.Transparent,
+                        0.78f to Color.Transparent,
+                        1.0f to ListenBackground.copy(alpha = 0.45f)
                     )
                 )
         )
 
         Row(
             modifier = Modifier
+                .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(top = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Box(
+            ArtistProfileAvatar(
+                artistName = artistName,
+                avatarUrl = avatarUrl
+            )
+
+            Column(
                 modifier = Modifier
-                    .size(80.dp)
-                    .clip(CircleShape)
-                    .background(ListenSurfaceContainer),
-                contentAlignment = Alignment.Center
+                    .weight(1f)
+                    .padding(bottom = 4.dp)
             ) {
                 Text(
-                    text = initials(profile.name),
-                    color = ListenOnSurfaceVariant,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = profile.name.ifBlank { "Artista" },
+                    text = artistName,
                     color = ListenOnSurface,
-                    fontSize = 23.sp,
+                    fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -226,7 +256,7 @@ private fun ArtistHeader(profile: ArtistProfileResponse) {
                 Spacer(modifier = Modifier.height(4.dp))
 
                 Text(
-                    text = profile.subtitle.ifBlank { "Artista" },
+                    text = artistSubtitle,
                     color = ListenOnSurfaceVariant,
                     fontSize = 12.sp,
                     maxLines = 1,
@@ -235,6 +265,102 @@ private fun ArtistHeader(profile: ArtistProfileResponse) {
             }
         }
     }
+}
+
+@Composable
+private fun ArtistBannerBackdrop(
+    artistName: String,
+    bannerUrl: String?,
+    modifier: Modifier = Modifier
+) {
+    if (bannerUrl == null) {
+        ArtistBannerFallback(modifier = modifier)
+        return
+    }
+
+    SubcomposeAsyncImage(
+        model = bannerUrl,
+        contentDescription = "Banner de $artistName",
+        modifier = modifier,
+        contentScale = ContentScale.Crop,
+        loading = { ArtistBannerFallback(modifier = Modifier.fillMaxSize()) },
+        error = { ArtistBannerFallback(modifier = Modifier.fillMaxSize()) }
+    )
+}
+
+@Composable
+private fun ArtistBannerFallback(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier.background(
+            Brush.verticalGradient(
+                0.0f to ListenSurfaceHigh,
+                0.65f to ListenSurfaceLow,
+                1.0f to ListenBackground
+            )
+        )
+    )
+}
+
+@Composable
+private fun ArtistProfileAvatar(
+    artistName: String,
+    avatarUrl: String?,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .size(84.dp)
+            .clip(CircleShape)
+            .background(ListenSurfaceContainer)
+            .border(width = 2.dp, color = ListenBackground.copy(alpha = 0.85f), shape = CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        if (avatarUrl == null) {
+            ArtistAvatarFallback(artistName = artistName)
+        } else {
+            SubcomposeAsyncImage(
+                model = avatarUrl,
+                contentDescription = "Foto de $artistName",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                loading = { ArtistAvatarFallback(artistName = artistName) },
+                error = { ArtistAvatarFallback(artistName = artistName) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ArtistAvatarFallback(artistName: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ListenSurfaceContainer),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = initials(artistName),
+            color = ListenOnSurfaceVariant,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+internal fun resolveArtistImageUrl(rawUrl: String?): String? {
+    val trimmed = rawUrl?.trim().orEmpty()
+    if (trimmed.isEmpty()) return null
+
+    return runCatching {
+        val uri = URI(trimmed)
+        val scheme = uri.scheme?.lowercase()
+        val host = uri.host
+        if ((scheme == "http" || scheme == "https") && !host.isNullOrBlank()) {
+            trimmed
+        } else {
+            null
+        }
+    }.getOrNull()
 }
 
 @Composable

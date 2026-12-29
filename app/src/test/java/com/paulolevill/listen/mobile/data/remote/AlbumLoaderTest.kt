@@ -143,6 +143,10 @@ class AlbumLoaderTest {
                 throw CancellationException("cancelled tracklist")
             }
 
+            override suspend fun resolveAlbumTracks(artist: String, album: String): AlbumTracklistResponse {
+                throw CancellationException("cancelled tracklist")
+            }
+
             override suspend fun getTrending(): List<com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack> {
                 throw CancellationException("cancelled tracklist")
             }

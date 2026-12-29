@@ -96,6 +96,11 @@ internal class FakeListenApi(
         album: String
     ): AlbumTracklistResponse = unsupported()
 
+    override suspend fun resolveAlbumTracks(
+        artist: String,
+        album: String
+    ): AlbumTracklistResponse = unsupported()
+
     override suspend fun getTrending(): List<YouTubeCatalogTrack> = unsupported()
 
     override suspend fun getLyrics(
