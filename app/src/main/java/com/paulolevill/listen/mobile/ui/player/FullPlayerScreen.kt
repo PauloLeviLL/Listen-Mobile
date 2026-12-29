@@ -32,6 +32,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -938,11 +939,18 @@ private fun LyricsSection(
                 }
             }
 
-            is LyricsUiState.Loaded -> LyricsLoadedContent(
-                state = state,
-                positionMs = positionMs,
-                onSeekTo = onSeekTo
-            )
+            is LyricsUiState.Loaded -> Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 240.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                LyricsLoadedContent(
+                    state = state,
+                    positionMs = positionMs,
+                    onSeekTo = onSeekTo
+                )
+            }
         }
     }
 }
