@@ -1,11 +1,13 @@
 package com.paulolevill.listen.mobile.ui.artist
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,7 +15,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,21 +42,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.SubcomposeAsyncImage
-import java.net.URI
 import com.paulolevill.listen.mobile.data.remote.ArtistProfileUiState
 import com.paulolevill.listen.mobile.data.remote.CatalogArtistRepository
 import com.paulolevill.listen.mobile.data.remote.DiscographyUiState
-import com.paulolevill.listen.mobile.data.remote.loadArtistDiscographyUiState
-import com.paulolevill.listen.mobile.data.remote.loadArtistProfileUiState
 import com.paulolevill.listen.mobile.data.remote.dto.ArtistCardDto
 import com.paulolevill.listen.mobile.data.remote.dto.ArtistProfileResponse
 import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
+import com.paulolevill.listen.mobile.data.remote.loadArtistDiscographyUiState
+import com.paulolevill.listen.mobile.data.remote.loadArtistProfileUiState
 import com.paulolevill.listen.mobile.ui.theme.ListenBackground
 import com.paulolevill.listen.mobile.ui.theme.ListenOnSurface
 import com.paulolevill.listen.mobile.ui.theme.ListenOnSurfaceVariant
@@ -58,6 +64,7 @@ import com.paulolevill.listen.mobile.ui.theme.ListenSurface
 import com.paulolevill.listen.mobile.ui.theme.ListenSurfaceContainer
 import com.paulolevill.listen.mobile.ui.theme.ListenSurfaceHigh
 import com.paulolevill.listen.mobile.ui.theme.ListenSurfaceLow
+import java.net.URI
 import kotlinx.coroutines.launch
 
 @Composable
@@ -71,6 +78,10 @@ fun ArtistScreen(
 ) {
     val repository = remember { CatalogArtistRepository() }
     val coroutineScope = rememberCoroutineScope()
+    val scrollState = rememberScrollState()
+    val density = LocalDensity.current
+    val collapseThresholdPx = with(density) { 210.dp.toPx() }
+
     var state by remember(artist.name) {
         mutableStateOf<ArtistProfileUiState>(ArtistProfileUiState.Idle)
     }
@@ -99,93 +110,141 @@ fun ArtistScreen(
         }
     }
 
-    Column(
+    val currentLoaded = state as? ArtistProfileUiState.ProfileLoaded
+    val showCollapsedTitle by remember(currentLoaded) {
+        derivedStateOf {
+            currentLoaded != null && scrollState.value > collapseThresholdPx
+        }
+    }
+    val topBarTitle = currentLoaded?.profile?.name?.ifBlank { artist.name } ?: artist.name
+
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(ListenBackground)
     ) {
-        ArtistTopBar(onBack = onBack)
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
         ) {
             when (val current = state) {
                 ArtistProfileUiState.Idle,
-                ArtistProfileUiState.LoadingProfile -> ArtistLoadingContent()
+                ArtistProfileUiState.LoadingProfile -> {
+                    Spacer(modifier = Modifier.height(76.dp))
+                    ArtistLoadingContent()
+                }
 
-                is ArtistProfileUiState.Error -> ArtistErrorContent(
-                    message = current.message,
-                    onRetry = { retryProfile() }
-                )
+                is ArtistProfileUiState.Error -> {
+                    Spacer(modifier = Modifier.height(76.dp))
+                    ArtistErrorContent(
+                        message = current.message,
+                        onRetry = { retryProfile() }
+                    )
+                }
 
                 is ArtistProfileUiState.ProfileLoaded -> {
-                    ArtistHeader(profile = current.profile)
-                    Spacer(modifier = Modifier.height(28.dp))
-                    PopularTracksSection(tracks = current.profile.topTracks, onTrackClick = onTrackClick)
+                    ArtistHeroHeader(profile = current.profile)
+                    Spacer(modifier = Modifier.height(22.dp))
+                    PopularTracksSection(
+                        tracks = current.profile.topTracks,
+                        onTrackClick = onTrackClick
+                    )
+                    Spacer(modifier = Modifier.height(24.dp))
                     DiscographySection(
                         state = current.discography,
                         onRetry = { retryDiscography() },
                         onAlbumClick = onCatalogAlbumClick
                     )
                     if (current.profile.singles.isNotEmpty()) {
-                        SinglesSection(tracks = current.profile.singles, onTrackClick = onTrackClick)
+                        Spacer(modifier = Modifier.height(24.dp))
+                        SinglesSection(
+                            tracks = current.profile.singles,
+                            onTrackClick = onTrackClick
+                        )
                     }
                     if (current.profile.relatedArtists.isNotEmpty()) {
-                        RelatedArtistsSection(artists = current.profile.relatedArtists, onArtistClick = onRelatedArtistClick)
+                        Spacer(modifier = Modifier.height(24.dp))
+                        RelatedArtistsSection(
+                            artists = current.profile.relatedArtists,
+                            onArtistClick = onRelatedArtistClick
+                        )
                     }
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(36.dp))
                 }
             }
         }
+
+        ArtistOverlayTopBar(
+            title = topBarTitle,
+            showTitle = showCollapsedTitle,
+            onBack = onBack,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
     }
 }
 
 @Composable
-private fun ArtistTopBar(onBack: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(ListenSurface)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(top = 8.dp, bottom = 12.dp)
-                .height(48.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onBack),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Voltar",
-                    tint = ListenOnSurface,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
+private fun ArtistOverlayTopBar(
+    title: String,
+    showTitle: Boolean,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val barBackground by animateColorAsState(
+        targetValue = if (showTitle) ListenSurface else Color.Transparent,
+        label = "artist_topbar_bg"
+    )
+    val titleColor by animateColorAsState(
+        targetValue = if (showTitle) ListenOnSurface else Color.Transparent,
+        label = "artist_topbar_title"
+    )
 
-            Text(
-                text = "Artista",
-                color = ListenOnSurface,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(barBackground)
+            .statusBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .height(48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(
+                    if (showTitle) Color.Transparent
+                    else ListenBackground.copy(alpha = 0.45f)
+                )
+                .clickable(onClick = onBack),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Voltar",
+                tint = ListenOnSurface,
+                modifier = Modifier.size(22.dp)
             )
         }
+
+        Text(
+            text = title.ifBlank { "Artista" },
+            color = titleColor,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
 @Composable
-private fun ArtistHeader(profile: ArtistProfileResponse) {
-    val bannerUrl = remember(profile.bannerUrl) { resolveArtistImageUrl(profile.bannerUrl) }
+private fun ArtistHeroHeader(profile: ArtistProfileResponse) {
+    val bannerUrl = remember(profile.bannerUrl, profile.avatarUrl) {
+        resolveArtistImageUrl(profile.bannerUrl) ?: resolveArtistImageUrl(profile.avatarUrl)
+    }
     val avatarUrl = remember(profile.avatarUrl) { resolveArtistImageUrl(profile.avatarUrl) }
     val artistName = profile.name.ifBlank { "Artista" }
     val artistSubtitle = profile.subtitle.ifBlank { "Artista" }
@@ -193,7 +252,7 @@ private fun ArtistHeader(profile: ArtistProfileResponse) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(220.dp)
+            .height(312.dp)
             .background(ListenBackground)
     ) {
         ArtistBannerBackdrop(
@@ -207,23 +266,10 @@ private fun ArtistHeader(profile: ArtistProfileResponse) {
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to ListenBackground.copy(alpha = 0.28f),
-                        0.45f to Color.Transparent,
-                        0.78f to ListenBackground.copy(alpha = 0.72f),
+                        0.0f to ListenBackground.copy(alpha = 0.35f),
+                        0.32f to Color.Transparent,
+                        0.66f to ListenBackground.copy(alpha = 0.55f),
                         1.0f to ListenBackground
-                    )
-                )
-        )
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.horizontalGradient(
-                        0.0f to ListenBackground.copy(alpha = 0.55f),
-                        0.22f to Color.Transparent,
-                        0.78f to Color.Transparent,
-                        1.0f to ListenBackground.copy(alpha = 0.45f)
                     )
                 )
         )
@@ -232,24 +278,25 @@ private fun ArtistHeader(profile: ArtistProfileResponse) {
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            ArtistProfileAvatar(
-                artistName = artistName,
-                avatarUrl = avatarUrl
-            )
+            if (avatarUrl != null) {
+                ArtistAvatarThumb(
+                    artistName = artistName,
+                    avatarUrl = avatarUrl
+                )
+            }
 
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(bottom = 4.dp)
+                modifier = Modifier.weight(1f)
             ) {
                 Text(
                     text = artistName,
                     color = ListenOnSurface,
-                    fontSize = 24.sp,
+                    fontSize = 34.sp,
+                    lineHeight = 38.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -260,7 +307,7 @@ private fun ArtistHeader(profile: ArtistProfileResponse) {
                 Text(
                     text = artistSubtitle,
                     color = ListenOnSurfaceVariant,
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -304,31 +351,27 @@ private fun ArtistBannerFallback(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ArtistProfileAvatar(
+private fun ArtistAvatarThumb(
     artistName: String,
-    avatarUrl: String?,
+    avatarUrl: String,
     modifier: Modifier = Modifier
 ) {
     Box(
         modifier = modifier
-            .size(84.dp)
+            .size(64.dp)
             .clip(CircleShape)
             .background(ListenSurfaceContainer)
-            .border(width = 2.dp, color = ListenBackground.copy(alpha = 0.85f), shape = CircleShape),
+            .border(1.5.dp, ListenOnSurface.copy(alpha = 0.22f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        if (avatarUrl == null) {
-            ArtistAvatarFallback(artistName = artistName)
-        } else {
-            SubcomposeAsyncImage(
-                model = avatarUrl,
-                contentDescription = "Foto de $artistName",
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                loading = { ArtistAvatarFallback(artistName = artistName) },
-                error = { ArtistAvatarFallback(artistName = artistName) }
-            )
-        }
+        SubcomposeAsyncImage(
+            model = avatarUrl,
+            contentDescription = "Foto de $artistName",
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+            loading = { ArtistAvatarFallback(artistName = artistName) },
+            error = { ArtistAvatarFallback(artistName = artistName) }
+        )
     }
 }
 
@@ -343,7 +386,7 @@ private fun ArtistAvatarFallback(artistName: String) {
         Text(
             text = initials(artistName),
             color = ListenOnSurfaceVariant,
-            fontSize = 26.sp,
+            fontSize = 18.sp,
             fontWeight = FontWeight.SemiBold
         )
     }
@@ -370,7 +413,7 @@ private fun ArtistLoadingContent() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 56.dp),
+            .padding(vertical = 72.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -385,7 +428,7 @@ private fun ArtistLoadingContent() {
             Text(
                 text = "Carregando perfil do artista...",
                 color = ListenOnSurfaceVariant,
-                fontSize = 12.sp
+                fontSize = 13.sp
             )
         }
     }
@@ -399,7 +442,7 @@ private fun ArtistErrorContent(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 32.dp)
+            .padding(horizontal = 16.dp, vertical = 32.dp)
     ) {
         ArtistMessageCard(
             title = "Não foi possível carregar o perfil",
@@ -411,41 +454,53 @@ private fun ArtistErrorContent(
 }
 
 @Composable
-private fun PopularTracksSection(tracks: List<YouTubeCatalogTrack>, onTrackClick: (YouTubeCatalogTrack) -> Unit = {}) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-    ) {
-        ArtistSectionTitle(title = "Músicas populares")
-        Spacer(modifier = Modifier.height(10.dp))
+private fun PopularTracksSection(
+    tracks: List<YouTubeCatalogTrack>,
+    onTrackClick: (YouTubeCatalogTrack) -> Unit = {}
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        ArtistSectionTitle(title = "Top músicas")
+        Spacer(modifier = Modifier.height(12.dp))
 
         if (tracks.isEmpty()) {
             ArtistEmptyMessage(text = "Nenhuma música popular disponível.")
         } else {
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 tracks.forEachIndexed { index, track ->
-                ArtistTrackRow(index = index + 1, track = track, onTrackClick = onTrackClick)
-                Spacer(modifier = Modifier.height(8.dp))
+                    ArtistTrackRow(
+                        index = index + 1,
+                        track = track,
+                        onTrackClick = onTrackClick
+                    )
+                }
             }
         }
-
-        Spacer(modifier = Modifier.height(14.dp))
     }
 }
 
 @Composable
-private fun ArtistTrackRow(index: Int, track: YouTubeCatalogTrack, onTrackClick: (YouTubeCatalogTrack) -> Unit = {}) {
-    val trackImageUrl = resolveArtistImageUrl(track.artworkUrl)
+private fun ArtistTrackRow(
+    index: Int,
+    track: YouTubeCatalogTrack,
+    onTrackClick: (YouTubeCatalogTrack) -> Unit = {}
+) {
+    val trackImageUrl = remember(track.artworkUrl) { resolveArtistImageUrl(track.artworkUrl) }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = { onTrackClick(track) }),
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { onTrackClick(track) }
+            .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .size(52.dp)
+                .clip(RoundedCornerShape(6.dp))
                 .background(ListenSurfaceContainer),
             contentAlignment = Alignment.Center
         ) {
@@ -453,7 +508,8 @@ private fun ArtistTrackRow(index: Int, track: YouTubeCatalogTrack, onTrackClick:
                 Text(
                     text = index.toString(),
                     color = ListenOnSurfaceVariant,
-                    fontSize = 12.sp
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
                 )
             } else {
                 SubcomposeAsyncImage(
@@ -461,45 +517,51 @@ private fun ArtistTrackRow(index: Int, track: YouTubeCatalogTrack, onTrackClick:
                     contentDescription = "Capa de ${track.title}",
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
-                    loading = {
-                        Text(
-                            text = index.toString(),
-                            color = ListenOnSurfaceVariant,
-                            fontSize = 12.sp
-                        )
-                    },
-                    error = {
-                        Text(
-                            text = index.toString(),
-                            color = ListenOnSurfaceVariant,
-                            fontSize = 12.sp
-                        )
-                    }
+                    loading = { TrackIndexPlaceholder(index = index) },
+                    error = { TrackIndexPlaceholder(index = index) }
                 )
             }
         }
 
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(14.dp))
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track.title.ifBlank { "Música sem título" },
                 color = ListenOnSurface,
-                fontSize = 13.sp,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
 
-            Spacer(modifier = Modifier.height(3.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
             Text(
                 text = track.artist.ifBlank { "Artista desconhecido" },
                 color = ListenOnSurfaceVariant,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
+    }
+}
+
+@Composable
+private fun TrackIndexPlaceholder(index: Int) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ListenSurfaceContainer),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = index.toString(),
+            color = ListenOnSurfaceVariant,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium
+        )
     }
 }
 
@@ -509,330 +571,311 @@ private fun DiscographySection(
     onRetry: () -> Unit,
     onAlbumClick: (RecommendedAlbumResponse) -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-    ) {
-        ArtistSectionTitle(title = "Discografia")
-        Spacer(modifier = Modifier.height(10.dp))
+    Column(modifier = Modifier.fillMaxWidth()) {
+        ArtistSectionTitle(title = "Álbuns")
+        Spacer(modifier = Modifier.height(12.dp))
 
         when (state) {
             DiscographyUiState.Loading -> {
-                Box(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 14.dp),
-                    contentAlignment = Alignment.Center
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            color = ListenOnSurfaceVariant,
-                            strokeWidth = 2.dp
-                        )
-
-                        Text(
-                            text = "Carregando discografia...",
-                            color = ListenOnSurfaceVariant,
-                            fontSize = 12.sp
-                        )
-                    }
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        color = ListenOnSurfaceVariant,
+                        strokeWidth = 2.dp
+                    )
+                    Text(
+                        text = "Carregando discografia...",
+                        color = ListenOnSurfaceVariant,
+                        fontSize = 12.sp
+                    )
                 }
             }
 
             is DiscographyUiState.Error -> {
-                ArtistMessageCard(
-                    title = "Não foi possível carregar a discografia",
-                    body = state.message,
-                    actionLabel = "Tentar novamente",
-                    onAction = onRetry
-                )
+                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    ArtistMessageCard(
+                        title = "Não foi possível carregar a discografia",
+                        body = state.message,
+                        actionLabel = "Tentar novamente",
+                        onAction = onRetry
+                    )
+                }
             }
 
             is DiscographyUiState.Success -> {
                 if (state.albums.isEmpty()) {
                     ArtistEmptyMessage(text = "Nenhum álbum encontrado.")
                 } else {
-                    state.albums.forEach { album ->
-                        ArtistAlbumRow(album = album) { onAlbumClick(album) }
-                        Spacer(modifier = Modifier.height(8.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        items(
+                            items = state.albums,
+                            key = { "${it.title}_${it.artist}_${it.trackCount}" }
+                        ) { album ->
+                            ArtistAlbumCard(
+                                album = album,
+                                onClick = { onAlbumClick(album) }
+                            )
+                        }
                     }
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(14.dp))
     }
 }
 
 @Composable
-private fun ArtistAlbumRow(
+private fun ArtistAlbumCard(
     album: RecommendedAlbumResponse,
     onClick: () -> Unit
 ) {
-    val albumImageUrl = resolveArtistImageUrl(album.artworkUrl)
-    Row(
+    val albumImageUrl = remember(album.artworkUrl) { resolveArtistImageUrl(album.artworkUrl) }
+    val subtitle = remember(album.artist, album.trackCount) {
+        listOf(
+            album.artist,
+            if (album.trackCount > 0) "${album.trackCount} faixas" else ""
+        )
+            .filter { it.isNotBlank() }
+            .joinToString(" • ")
+            .ifBlank { "Álbum" }
+    }
+
+    Column(
         modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically
+            .width(156.dp)
+            .clickable(onClick = onClick)
     ) {
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(156.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(ListenSurfaceContainer),
             contentAlignment = Alignment.Center
         ) {
             if (albumImageUrl == null) {
-                Text(
-                    text = initials(album.title),
-                    color = ListenOnSurfaceVariant,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                SquareInitialsFallback(label = album.title)
             } else {
                 SubcomposeAsyncImage(
                     model = albumImageUrl,
                     contentDescription = "Capa do álbum ${album.title}",
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
-                    loading = {
-                        Text(
-                            text = initials(album.title),
-                            color = ListenOnSurfaceVariant,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    },
-                    error = {
-                        Text(
-                            text = initials(album.title),
-                            color = ListenOnSurfaceVariant,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
+                    loading = { SquareInitialsFallback(label = album.title) },
+                    error = { SquareInitialsFallback(label = album.title) }
                 )
             }
         }
 
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = album.title.ifBlank { "Álbum sem título" },
-                color = ListenOnSurface,
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        Text(
+            text = album.title.ifBlank { "Álbum sem título" },
+            color = ListenOnSurface,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
 
-            Spacer(modifier = Modifier.height(3.dp))
+        Spacer(modifier = Modifier.height(2.dp))
 
-            val subtitle = listOf(
-                album.artist,
-                if (album.trackCount > 0) "${album.trackCount} faixas" else ""
-            )
-                .filter { it.isNotBlank() }
-                .joinToString(" • ")
+        Text(
+            text = subtitle,
+            color = ListenOnSurfaceVariant,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
 
-            Text(
-                text = subtitle.ifBlank { "Álbum" },
-                color = ListenOnSurfaceVariant,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+@Composable
+private fun SinglesSection(
+    tracks: List<YouTubeCatalogTrack>,
+    onTrackClick: (YouTubeCatalogTrack) -> Unit = {}
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        ArtistSectionTitle(title = "Singles")
+        Spacer(modifier = Modifier.height(12.dp))
+
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            items(
+                items = tracks,
+                key = { "${it.title}_${it.artist}" }
+            ) { track ->
+                ArtistSingleCard(
+                    track = track,
+                    onClick = { onTrackClick(track) }
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun SinglesSection(tracks: List<YouTubeCatalogTrack>, onTrackClick: (YouTubeCatalogTrack) -> Unit = {}) {
+private fun ArtistSingleCard(
+    track: YouTubeCatalogTrack,
+    onClick: () -> Unit
+) {
+    val trackImageUrl = remember(track.artworkUrl) { resolveArtistImageUrl(track.artworkUrl) }
+
     Column(
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-    ) {
-        ArtistSectionTitle(title = "Singles")
-        Spacer(modifier = Modifier.height(10.dp))
-
-        tracks.forEach { track ->
-            ArtistSingleRow(track = track, onTrackClick = onTrackClick)
-            Spacer(modifier = Modifier.height(8.dp))
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-    }
-}
-
-@Composable
-private fun ArtistSingleRow(track: YouTubeCatalogTrack, onTrackClick: (YouTubeCatalogTrack) -> Unit = {}) {
-    val trackImageUrl = resolveArtistImageUrl(track.artworkUrl)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = { onTrackClick(track) }),
-        verticalAlignment = Alignment.CenterVertically
+            .width(148.dp)
+            .clickable(onClick = onClick)
     ) {
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(148.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(ListenSurfaceContainer),
             contentAlignment = Alignment.Center
         ) {
             if (trackImageUrl == null) {
-                Text(
-                    text = initials(track.title),
-                    color = ListenOnSurfaceVariant,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                SquareInitialsFallback(label = track.title)
             } else {
                 SubcomposeAsyncImage(
                     model = trackImageUrl,
                     contentDescription = "Capa de ${track.title}",
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
-                    loading = {
-                        Text(
-                            text = initials(track.title),
-                            color = ListenOnSurfaceVariant,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    },
-                    error = {
-                        Text(
-                            text = initials(track.title),
-                            color = ListenOnSurfaceVariant,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
+                    loading = { SquareInitialsFallback(label = track.title) },
+                    error = { SquareInitialsFallback(label = track.title) }
                 )
             }
         }
 
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = track.title.ifBlank { "Single sem título" },
-                color = ListenOnSurface,
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        Text(
+            text = track.title.ifBlank { "Single sem título" },
+            color = ListenOnSurface,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
 
-            Spacer(modifier = Modifier.height(3.dp))
+        Spacer(modifier = Modifier.height(2.dp))
 
-            Text(
-                text = track.artist.ifBlank { "Artista desconhecido" },
-                color = ListenOnSurfaceVariant,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        Text(
+            text = track.artist.ifBlank { "Artista desconhecido" },
+            color = ListenOnSurfaceVariant,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun RelatedArtistsSection(
+    artists: List<ArtistCardDto>,
+    onArtistClick: (ArtistCardDto) -> Unit = {}
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        ArtistSectionTitle(title = "Os fãs também podem gostar de...")
+        Spacer(modifier = Modifier.height(12.dp))
+
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            items(
+                items = artists,
+                key = { "${it.name}_${it.subtitle}" }
+            ) { related ->
+                RelatedArtistCard(
+                    artist = related,
+                    onClick = { onArtistClick(related) }
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun RelatedArtistsSection(artists: List<ArtistCardDto>, onArtistClick: (ArtistCardDto) -> Unit = {}) {
+private fun RelatedArtistCard(
+    artist: ArtistCardDto,
+    onClick: () -> Unit
+) {
+    val artistImageUrl = remember(artist.avatarUrl) { resolveArtistImageUrl(artist.avatarUrl) }
+
     Column(
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-    ) {
-        ArtistSectionTitle(title = "Artistas relacionados")
-        Spacer(modifier = Modifier.height(10.dp))
-
-        artists.forEach { artist ->
-            RelatedArtistRow(artist = artist, onArtistClick = onArtistClick)
-            Spacer(modifier = Modifier.height(8.dp))
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-    }
-}
-
-@Composable
-private fun RelatedArtistRow(artist: ArtistCardDto, onArtistClick: (ArtistCardDto) -> Unit = {}) {
-    val artistImageUrl = resolveArtistImageUrl(artist.avatarUrl)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = { onArtistClick(artist) }),
-        verticalAlignment = Alignment.CenterVertically
+            .width(126.dp)
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(126.dp)
                 .clip(CircleShape)
                 .background(ListenSurfaceContainer),
             contentAlignment = Alignment.Center
         ) {
             if (artistImageUrl == null) {
-                Text(
-                    text = initials(artist.name),
-                    color = ListenOnSurfaceVariant,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                SquareInitialsFallback(label = artist.name)
             } else {
                 SubcomposeAsyncImage(
                     model = artistImageUrl,
                     contentDescription = "Foto de ${artist.name}",
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
-                    loading = {
-                        Text(
-                            text = initials(artist.name),
-                            color = ListenOnSurfaceVariant,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    },
-                    error = {
-                        Text(
-                            text = initials(artist.name),
-                            color = ListenOnSurfaceVariant,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
+                    loading = { SquareInitialsFallback(label = artist.name) },
+                    error = { SquareInitialsFallback(label = artist.name) }
                 )
             }
         }
 
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = artist.name.ifBlank { "Artista" },
-                color = ListenOnSurface,
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        Text(
+            text = artist.name.ifBlank { "Artista" },
+            color = ListenOnSurface,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
 
-            Spacer(modifier = Modifier.height(3.dp))
+        Spacer(modifier = Modifier.height(2.dp))
 
-            Text(
-                text = artist.subtitle.ifBlank { "Artista" },
-                color = ListenOnSurfaceVariant,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Text(
+            text = artist.subtitle.ifBlank { "Artista" },
+            color = ListenOnSurfaceVariant,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun SquareInitialsFallback(label: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ListenSurfaceContainer),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = initials(label),
+            color = ListenOnSurfaceVariant,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }
 
@@ -840,9 +883,10 @@ private fun RelatedArtistRow(artist: ArtistCardDto, onArtistClick: (ArtistCardDt
 private fun ArtistSectionTitle(title: String) {
     Text(
         text = title,
-        color = ListenOnSurfaceVariant,
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Medium
+        color = ListenOnSurface,
+        fontSize = 20.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(horizontal = 16.dp)
     )
 }
 
@@ -851,13 +895,12 @@ private fun ArtistEmptyMessage(text: String) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 10.dp),
-        contentAlignment = Alignment.Center
+            .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
         Text(
             text = text,
             color = ListenOnSurfaceVariant,
-            fontSize = 12.sp
+            fontSize = 13.sp
         )
     }
 }

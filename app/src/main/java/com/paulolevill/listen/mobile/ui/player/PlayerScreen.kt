@@ -9,8 +9,13 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -83,6 +88,7 @@ import com.paulolevill.listen.mobile.ui.home.HomeScreen
 import com.paulolevill.listen.mobile.ui.home.components.BottomNavigationItemUi
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedAlbumUi
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedTrackUi
+import com.paulolevill.listen.mobile.ui.theme.ListenSurfaceLow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
@@ -470,6 +476,9 @@ fun PlayerScreen(
         )
     )
 
+    val fullPlayerYouTubeOpen = sessionUiState.fullPlayerVisible &&
+        (controller != null || isYouTubeMode)
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -743,10 +752,26 @@ fun PlayerScreen(
         queuePositionMs = sessionUiState.positionMs,
         queueDurationMs = sessionUiState.durationMs,
 
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier
+            .fillMaxSize()
+            .then(
+                if (artistSelection.selectedArtist == null) {
+                    Modifier.windowInsetsPadding(WindowInsets.statusBars)
+                } else {
+                    Modifier
+                }
+            )
     )
-        val fullPlayerYouTubeOpen = sessionUiState.fullPlayerVisible &&
-            (controller != null || isYouTubeMode)
+        if (artistSelection.selectedArtist == null && !fullPlayerYouTubeOpen) {
+            // Mantém o fundo da barra de status apenas nas telas com topbar padrão.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .windowInsetsTopHeight(WindowInsets.statusBars)
+                    .background(ListenSurfaceLow)
+            )
+        }
         if (fullPlayerYouTubeOpen) {
             FullPlayerScreen(
                 controller = controller,
