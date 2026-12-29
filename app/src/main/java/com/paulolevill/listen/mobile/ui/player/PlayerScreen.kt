@@ -546,6 +546,7 @@ fun PlayerScreen(
 
         onTrackClick = { track -> selectCatalogTrack(track.toCatalogTrack()) },
         onCatalogTrackClick = { track -> selectCatalogTrack(track) },
+        onRelatedArtistClick = { artist -> artistSelection.open(artist) },
         onAlbumClick = { album -> albumSelection.open(album.toRecommendedAlbumResponse()) },
 
         onQueueClick = {
@@ -720,7 +721,7 @@ fun PlayerScreen(
 
         selectedArtist = artistSelection.selectedArtist,
         onArtistClick = { artist -> artistSelection.open(artist) },
-        onArtistBack = { artistSelection.close() },
+        onArtistBack = { artistSelection.back() },
 
         selectedAlbum = albumSelection.selectedAlbum,
         onCatalogAlbumClick = { album -> albumSelection.open(album) },

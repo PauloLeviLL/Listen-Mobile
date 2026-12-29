@@ -132,6 +132,7 @@ fun HomeScreen(
     onCatalogTrackClick: (YouTubeCatalogTrack) -> Unit = {},
     onCatalogAlbumPlay: (List<YouTubeCatalogTrack>) -> Unit = {},
     onAlbumClick: (RecommendedAlbumUi) -> Unit,
+    onRelatedArtistClick: (ArtistCardDto) -> Unit = {},
     onQueueClick: () -> Unit,
     onPlayRecommendations: () -> Unit,
     onPlayPause: () -> Unit,
@@ -341,6 +342,8 @@ fun HomeScreen(
                                 artist = selectedArtist,
                                 onBack = onArtistBack,
                                 onCatalogAlbumClick = onCatalogAlbumClick,
+                                onTrackClick = onCatalogTrackClick,
+                                onRelatedArtistClick = onRelatedArtistClick,
                                 modifier = Modifier.weight(1f)
                             )
                         } else if (isSettingsOpen) {

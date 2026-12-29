@@ -65,6 +65,8 @@ fun ArtistScreen(
     artist: ArtistCardDto,
     onBack: () -> Unit,
     onCatalogAlbumClick: (RecommendedAlbumResponse) -> Unit = {},
+    onTrackClick: (YouTubeCatalogTrack) -> Unit = {},
+    onRelatedArtistClick: (ArtistCardDto) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val repository = remember { CatalogArtistRepository() }
@@ -121,17 +123,17 @@ fun ArtistScreen(
                 is ArtistProfileUiState.ProfileLoaded -> {
                     ArtistHeader(profile = current.profile)
                     Spacer(modifier = Modifier.height(28.dp))
-                    PopularTracksSection(tracks = current.profile.topTracks)
+                    PopularTracksSection(tracks = current.profile.topTracks, onTrackClick = onTrackClick)
                     DiscographySection(
                         state = current.discography,
                         onRetry = { retryDiscography() },
                         onAlbumClick = onCatalogAlbumClick
                     )
                     if (current.profile.singles.isNotEmpty()) {
-                        SinglesSection(tracks = current.profile.singles)
+                        SinglesSection(tracks = current.profile.singles, onTrackClick = onTrackClick)
                     }
                     if (current.profile.relatedArtists.isNotEmpty()) {
-                        RelatedArtistsSection(artists = current.profile.relatedArtists)
+                        RelatedArtistsSection(artists = current.profile.relatedArtists, onArtistClick = onRelatedArtistClick)
                     }
                     Spacer(modifier = Modifier.height(24.dp))
                 }
@@ -409,7 +411,7 @@ private fun ArtistErrorContent(
 }
 
 @Composable
-private fun PopularTracksSection(tracks: List<YouTubeCatalogTrack>) {
+private fun PopularTracksSection(tracks: List<YouTubeCatalogTrack>, onTrackClick: (YouTubeCatalogTrack) -> Unit = {}) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -421,8 +423,8 @@ private fun PopularTracksSection(tracks: List<YouTubeCatalogTrack>) {
         if (tracks.isEmpty()) {
             ArtistEmptyMessage(text = "Nenhuma música popular disponível.")
         } else {
-            tracks.forEachIndexed { index, track ->
-                ArtistTrackRow(index = index + 1, track = track)
+                tracks.forEachIndexed { index, track ->
+                ArtistTrackRow(index = index + 1, track = track, onTrackClick = onTrackClick)
                 Spacer(modifier = Modifier.height(8.dp))
             }
         }
@@ -432,9 +434,11 @@ private fun PopularTracksSection(tracks: List<YouTubeCatalogTrack>) {
 }
 
 @Composable
-private fun ArtistTrackRow(index: Int, track: YouTubeCatalogTrack) {
+private fun ArtistTrackRow(index: Int, track: YouTubeCatalogTrack, onTrackClick: (YouTubeCatalogTrack) -> Unit = {}) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = { onTrackClick(track) }),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -599,7 +603,7 @@ private fun ArtistAlbumRow(
 }
 
 @Composable
-private fun SinglesSection(tracks: List<YouTubeCatalogTrack>) {
+private fun SinglesSection(tracks: List<YouTubeCatalogTrack>, onTrackClick: (YouTubeCatalogTrack) -> Unit = {}) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -609,7 +613,7 @@ private fun SinglesSection(tracks: List<YouTubeCatalogTrack>) {
         Spacer(modifier = Modifier.height(10.dp))
 
         tracks.forEach { track ->
-            ArtistSingleRow(track = track)
+            ArtistSingleRow(track = track, onTrackClick = onTrackClick)
             Spacer(modifier = Modifier.height(8.dp))
         }
 
@@ -618,9 +622,11 @@ private fun SinglesSection(tracks: List<YouTubeCatalogTrack>) {
 }
 
 @Composable
-private fun ArtistSingleRow(track: YouTubeCatalogTrack) {
+private fun ArtistSingleRow(track: YouTubeCatalogTrack, onTrackClick: (YouTubeCatalogTrack) -> Unit = {}) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = { onTrackClick(track) }),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -663,7 +669,7 @@ private fun ArtistSingleRow(track: YouTubeCatalogTrack) {
 }
 
 @Composable
-private fun RelatedArtistsSection(artists: List<ArtistCardDto>) {
+private fun RelatedArtistsSection(artists: List<ArtistCardDto>, onArtistClick: (ArtistCardDto) -> Unit = {}) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -673,7 +679,7 @@ private fun RelatedArtistsSection(artists: List<ArtistCardDto>) {
         Spacer(modifier = Modifier.height(10.dp))
 
         artists.forEach { artist ->
-            RelatedArtistRow(artist = artist)
+            RelatedArtistRow(artist = artist, onArtistClick = onArtistClick)
             Spacer(modifier = Modifier.height(8.dp))
         }
 
@@ -682,9 +688,11 @@ private fun RelatedArtistsSection(artists: List<ArtistCardDto>) {
 }
 
 @Composable
-private fun RelatedArtistRow(artist: ArtistCardDto) {
+private fun RelatedArtistRow(artist: ArtistCardDto, onArtistClick: (ArtistCardDto) -> Unit = {}) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = { onArtistClick(artist) }),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
