@@ -33,6 +33,9 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -943,7 +946,6 @@ private fun LyricsSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 240.dp)
-                    .verticalScroll(rememberScrollState())
             ) {
                 LyricsLoadedContent(
                     state = state,
@@ -983,11 +985,18 @@ private fun LyricsLoadedContent(
     }
 
     val activeIndex = findActiveLyricIndex(state.lines, positionMs)
-    Column(
+    val listState = rememberLazyListState()
+    LaunchedEffect(activeIndex) {
+        if (state.lines.isNotEmpty()) {
+            listState.animateScrollToItem(activeIndex.coerceIn(0, state.lines.lastIndex))
+        }
+    }
+    LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        state.lines.forEachIndexed { index, line ->
+        itemsIndexed(state.lines) { index, line ->
             key(index) {
                 SyncedLyricLine(
                     text = line.text,
@@ -1008,19 +1017,12 @@ private fun SyncedLyricLine(
     seekPositionMs: Long?,
     onSeekTo: ((Long) -> Unit)?
 ) {
-    val bringIntoViewRequester = remember { BringIntoViewRequester() }
     val onClick: (() -> Unit)? = if (seekPositionMs != null && onSeekTo != null) {
         val positionMs = seekPositionMs
         val seekTo = onSeekTo
         { seekTo(positionMs) }
     } else {
         null
-    }
-
-    LaunchedEffect(isActive, text) {
-        if (isActive) {
-            bringIntoViewRequester.bringIntoView()
-        }
     }
 
     Text(
@@ -1031,7 +1033,6 @@ private fun SyncedLyricLine(
         fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
         modifier = Modifier
             .fillMaxWidth()
-            .bringIntoViewRequester(bringIntoViewRequester)
             .semantics { selected = isActive }
             .then(
                 if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
