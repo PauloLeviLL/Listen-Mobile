@@ -428,6 +428,7 @@ fun HomeScreen(
                                 else -> {
                                     HomeFeedContent(
                                         selectedCategory = selectedCategory,
+                                        userAvatarUrl = authUser?.avatarUrl,
                                         onCategorySelected = { category ->
                                             selectedCategory = category
                                             homeFeedController.selectFilter(
@@ -705,6 +706,7 @@ fun HomeScreen(
 @Composable
 private fun HomeFeedContent(
     selectedCategory: String,
+    userAvatarUrl: String?,
     onCategorySelected: (String) -> Unit,
     onOpenDrawer: () -> Unit,
     selectedFilter: HomeFeedFilter,
@@ -749,7 +751,10 @@ private fun HomeFeedContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                HomeHeader(onClick = onOpenDrawer)
+                HomeHeader(
+                    avatarUrl = userAvatarUrl,
+                    onClick = onOpenDrawer
+                )
                 CategoryFilters(
                     categories = HomeCategories,
                     selectedCategory = selectedCategory,
