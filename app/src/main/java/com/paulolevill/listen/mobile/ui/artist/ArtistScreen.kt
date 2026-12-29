@@ -435,6 +435,7 @@ private fun PopularTracksSection(tracks: List<YouTubeCatalogTrack>, onTrackClick
 
 @Composable
 private fun ArtistTrackRow(index: Int, track: YouTubeCatalogTrack, onTrackClick: (YouTubeCatalogTrack) -> Unit = {}) {
+    val trackImageUrl = resolveArtistImageUrl(track.artworkUrl)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -448,11 +449,34 @@ private fun ArtistTrackRow(index: Int, track: YouTubeCatalogTrack, onTrackClick:
                 .background(ListenSurfaceContainer),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = index.toString(),
-                color = ListenOnSurfaceVariant,
-                fontSize = 12.sp
-            )
+            if (trackImageUrl == null) {
+                Text(
+                    text = index.toString(),
+                    color = ListenOnSurfaceVariant,
+                    fontSize = 12.sp
+                )
+            } else {
+                SubcomposeAsyncImage(
+                    model = trackImageUrl,
+                    contentDescription = "Capa de ${track.title}",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    loading = {
+                        Text(
+                            text = index.toString(),
+                            color = ListenOnSurfaceVariant,
+                            fontSize = 12.sp
+                        )
+                    },
+                    error = {
+                        Text(
+                            text = index.toString(),
+                            color = ListenOnSurfaceVariant,
+                            fontSize = 12.sp
+                        )
+                    }
+                )
+            }
         }
 
         Spacer(modifier = Modifier.width(12.dp))
@@ -550,6 +574,7 @@ private fun ArtistAlbumRow(
     album: RecommendedAlbumResponse,
     onClick: () -> Unit
 ) {
+    val albumImageUrl = resolveArtistImageUrl(album.artworkUrl)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -563,12 +588,37 @@ private fun ArtistAlbumRow(
                 .background(ListenSurfaceContainer),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = initials(album.title),
-                color = ListenOnSurfaceVariant,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            if (albumImageUrl == null) {
+                Text(
+                    text = initials(album.title),
+                    color = ListenOnSurfaceVariant,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            } else {
+                SubcomposeAsyncImage(
+                    model = albumImageUrl,
+                    contentDescription = "Capa do álbum ${album.title}",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    loading = {
+                        Text(
+                            text = initials(album.title),
+                            color = ListenOnSurfaceVariant,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    error = {
+                        Text(
+                            text = initials(album.title),
+                            color = ListenOnSurfaceVariant,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                )
+            }
         }
 
         Spacer(modifier = Modifier.width(12.dp))
@@ -623,6 +673,7 @@ private fun SinglesSection(tracks: List<YouTubeCatalogTrack>, onTrackClick: (You
 
 @Composable
 private fun ArtistSingleRow(track: YouTubeCatalogTrack, onTrackClick: (YouTubeCatalogTrack) -> Unit = {}) {
+    val trackImageUrl = resolveArtistImageUrl(track.artworkUrl)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -636,12 +687,37 @@ private fun ArtistSingleRow(track: YouTubeCatalogTrack, onTrackClick: (YouTubeCa
                 .background(ListenSurfaceContainer),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = initials(track.title),
-                color = ListenOnSurfaceVariant,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            if (trackImageUrl == null) {
+                Text(
+                    text = initials(track.title),
+                    color = ListenOnSurfaceVariant,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            } else {
+                SubcomposeAsyncImage(
+                    model = trackImageUrl,
+                    contentDescription = "Capa de ${track.title}",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    loading = {
+                        Text(
+                            text = initials(track.title),
+                            color = ListenOnSurfaceVariant,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    error = {
+                        Text(
+                            text = initials(track.title),
+                            color = ListenOnSurfaceVariant,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                )
+            }
         }
 
         Spacer(modifier = Modifier.width(12.dp))
@@ -689,6 +765,7 @@ private fun RelatedArtistsSection(artists: List<ArtistCardDto>, onArtistClick: (
 
 @Composable
 private fun RelatedArtistRow(artist: ArtistCardDto, onArtistClick: (ArtistCardDto) -> Unit = {}) {
+    val artistImageUrl = resolveArtistImageUrl(artist.avatarUrl)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -702,12 +779,37 @@ private fun RelatedArtistRow(artist: ArtistCardDto, onArtistClick: (ArtistCardDt
                 .background(ListenSurfaceContainer),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = initials(artist.name),
-                color = ListenOnSurfaceVariant,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            if (artistImageUrl == null) {
+                Text(
+                    text = initials(artist.name),
+                    color = ListenOnSurfaceVariant,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            } else {
+                SubcomposeAsyncImage(
+                    model = artistImageUrl,
+                    contentDescription = "Foto de ${artist.name}",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    loading = {
+                        Text(
+                            text = initials(artist.name),
+                            color = ListenOnSurfaceVariant,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    error = {
+                        Text(
+                            text = initials(artist.name),
+                            color = ListenOnSurfaceVariant,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                )
+            }
         }
 
         Spacer(modifier = Modifier.width(12.dp))
