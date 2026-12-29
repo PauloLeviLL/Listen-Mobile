@@ -1,4 +1,3 @@
-
 package com.paulolevill.listen.mobile.ui.home.components
 
 import androidx.compose.foundation.layout.Arrangement
@@ -45,13 +44,17 @@ fun RecommendedTracksGrid(
                         title = track.title,
                         artist = track.artist,
                         cover = track.cover,
+                        artworkUrl = recommendedTrackArtworkUrl(track),
                         onClick = {
                             onTrackClick(track)
                         },
                         modifier = Modifier.weight(1f),
-                        artworkUrl = recommendedTrackArtworkUrl(track),
                         isLiked = track.id in likedIds,
-                        onLikeClick = onLikeClick?.let { callback -> { callback(track) } }
+                        onLikeClick = onLikeClick?.let { callback ->
+                            {
+                                callback(track)
+                            }
+                        }
                     )
                 }
 

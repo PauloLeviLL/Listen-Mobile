@@ -1,24 +1,23 @@
-
 package com.paulolevill.listen.mobile.ui.home.components
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,13 +27,13 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.SubcomposeAsyncImage
 
-internal fun recommendedTrackArtworkUrl(track: RecommendedTrackUi): String? =
-    track.artworkUrl.trim().takeIf { it.isNotEmpty() }
+internal fun recommendedTrackArtworkUrl(
+    track: RecommendedTrackUi
+): String? = track.artworkUrl.trim().takeIf(String::isNotEmpty)
 
 @Composable
 fun RecommendedTrackCard(
@@ -47,7 +46,10 @@ fun RecommendedTrackCard(
     isLiked: Boolean = false,
     onLikeClick: (() -> Unit)? = null
 ) {
-    val artworkModel = artworkUrl?.trim()?.takeIf { it.isNotEmpty() }
+    val artworkModel = artworkUrl
+        ?.trim()
+        ?.takeIf(String::isNotEmpty)
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -62,7 +64,8 @@ fun RecommendedTrackCard(
             modifier = Modifier
                 .size(48.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF222226)),
+                .background(Color(0xFF222226),
+                ),
             contentAlignment = Alignment.Center
         ) {
             when {
@@ -72,10 +75,15 @@ fun RecommendedTrackCard(
                         contentDescription = "Capa de $title",
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
-                        loading = { RecommendedCoverFallback() },
-                        error = { RecommendedCoverFallback() }
+                        loading = {
+                            RecommendedCoverFallback()
+                        },
+                        error = {
+                            RecommendedCoverFallback()
+                        }
                     )
                 }
+
                 cover != null -> {
                     Image(
                         painter = cover,
@@ -84,7 +92,10 @@ fun RecommendedTrackCard(
                         contentScale = ContentScale.Crop
                     )
                 }
-                else -> RecommendedCoverFallback()
+
+                else -> {
+                    RecommendedCoverFallback()
+                }
             }
 
             if (onLikeClick != null) {
@@ -99,9 +110,21 @@ fun RecommendedTrackCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = if (isLiked) "Descurtir" else "Curtir",
-                        tint = if (isLiked) Color(0xFFFF5252) else Color.White,
+                        imageVector = if (isLiked) {
+                            Icons.Filled.Favorite
+                        } else {
+                            Icons.Outlined.FavoriteBorder
+                        },
+                        contentDescription = if (isLiked) {
+                            "Descurtir"
+                        } else {
+                            "Curtir"
+                        },
+                        tint = if (isLiked) {
+                            Color(0xFFFF5252)
+                        } else {
+                            Color.White
+                        },
                         modifier = Modifier.size(12.dp)
                     )
                 }
