@@ -140,11 +140,11 @@ private fun MiniPlayerContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
-                    horizontal = 10.dp,
-                    vertical = 7.dp
+                    horizontal = 12.dp,
+                    vertical = 11.dp
                 ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Box(
                 modifier = Modifier
@@ -232,95 +232,32 @@ fun YouTubeMiniPlayer(
     onSkipNext: () -> Unit = {},
     isLiked: Boolean = false,
     onToggleLike: (() -> Unit)? = null,
+    positionMs: Long? = null,
+    durationMs: Long? = null,
     artworkTheme: AlbumArtworkTheme = DEFAULT_ALBUM_ARTWORK_THEME,
     modifier: Modifier = Modifier
 ) {
-    val title = track.title.orEmpty().ifBlank { "Faixa sem título" }
-    val artist = track.artist.orEmpty()
-    val artwork = track.artworkUrl
-    val backgroundColor by animateColorAsState(
-        targetValue = artworkTheme.lyricsAccentColor,
-        animationSpec = tween(durationMillis = 360),
-        label = "youTubeMiniPlayerBg"
-    )
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(backgroundColor)
-            .clickable(onClick = onClick)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    horizontal = 10.dp,
-                    vertical = 7.dp
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(Color.Black.copy(alpha = 0.25f)),
-                contentAlignment = Alignment.Center
-            ) {
-                if (!artwork.isNullOrBlank()) {
-                    SubcomposeAsyncImage(
-                        model = artwork,
-                        contentDescription = "Capa de $title",
-                        modifier = Modifier.size(38.dp),
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = title,
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    lineHeight = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Text(
-                    text = artist.ifBlank { "YouTube" },
-                    color = Color.White.copy(alpha = 0.78f),
-                    fontSize = 11.sp,
-                    lineHeight = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            if (onToggleLike != null) {
-                LikeHeartButton(
-                    isLiked = isLiked,
-                    onClick = onToggleLike,
-                    iconSize = 18.dp,
-                    touchSize = 32.dp,
-                    inactiveTint = Color.White.copy(alpha = 0.72f),
-                    activeTint = Color.White
-                )
-            }
-
-            MiniPlayerTransportControls(
-                isPlaying = isPlaying,
-                onPlayPause = onPlayPause,
-                onSkipPrevious = onSkipPrevious,
-                onSkipNext = onSkipNext
-            )
-        }
+    val resolvedDuration = durationMs ?: track.durationMs
+    val progress = if (resolvedDuration != null && resolvedDuration > 0L && positionMs != null) {
+        positionMs.toFloat() / resolvedDuration.toFloat()
+    } else {
+        0f
     }
+    MiniPlayerContent(
+        title = track.title.orEmpty().ifBlank { "Faixa sem título" },
+        artist = track.artist.orEmpty().ifBlank { "YouTube" },
+        artwork = track.artworkUrl,
+        isPlaying = isPlaying,
+        progress = progress,
+        onPlayPause = onPlayPause,
+        onSkipPrevious = onSkipPrevious,
+        onSkipNext = onSkipNext,
+        onClick = onClick,
+        isLiked = isLiked,
+        onToggleLike = onToggleLike,
+        artworkTheme = artworkTheme,
+        modifier = modifier
+    )
 }
 
 @Composable

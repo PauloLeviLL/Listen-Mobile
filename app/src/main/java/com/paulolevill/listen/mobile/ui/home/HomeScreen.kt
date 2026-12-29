@@ -594,6 +594,8 @@ fun HomeScreen(
                                             onToggleLike = {
                                                 onToggleLikeTrack(activeQueueItem.track.toCatalogTrack())
                                             },
+                                            positionMs = queuePositionMs,
+                                            durationMs = queueDurationMs ?: activeQueueItem.durationMs,
                                             artworkTheme = artworkTheme
                                         )
                                     }
@@ -627,6 +629,8 @@ fun HomeScreen(
                                             onToggleLike = {
                                                 onToggleLikeTrack(activeYouTubeTrack.toCatalogTrack())
                                             },
+                                            positionMs = queuePositionMs,
+                                            durationMs = queueDurationMs ?: activeYouTubeTrack.durationMs,
                                             artworkTheme = artworkTheme
                                         )
                                     }
