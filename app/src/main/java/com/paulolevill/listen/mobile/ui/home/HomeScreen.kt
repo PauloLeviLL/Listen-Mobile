@@ -35,11 +35,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -51,6 +56,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,9 +69,13 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -731,6 +741,16 @@ private fun HomeFeedContent(
     onArtistClick: (ArtistCardDto) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var likedSearchQuery by remember { mutableStateOf("") }
+    var historySearchQuery by remember { mutableStateOf("") }
+
+    val filteredLikedTracks by remember(likedTracks) {
+        derivedStateOf { filterHomeTracks(likedTracks, likedSearchQuery) }
+    }
+    val filteredHistoryTracks by remember(historyTracks) {
+        derivedStateOf { filterHomeTracks(historyTracks, historySearchQuery) }
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -851,15 +871,27 @@ private fun HomeFeedContent(
                             HomeFeedLoadState.Loading -> HomeTrendingLoading()
                             is HomeFeedLoadState.Error -> HomeTrendingError(likedState.message, onRetry)
                             HomeFeedLoadState.Empty -> HomeTrendingEmpty()
-                            else -> HomeTrackColumnsSection(
-                                title = "Curtidas",
-                                tracks = likedTracks,
-                                likedIds = likedIds,
-                                onTrackClick = onTrackClick,
-                                onToggleLike = onToggleLike,
-                                onPlayAll = { onPlayTrackList(likedTracks) },
-                                onQueueClick = onQueueClick
-                            )
+                            else -> {
+                                HomeListSearchBar(
+                                    query = likedSearchQuery,
+                                    onQueryChange = { likedSearchQuery = it },
+                                    placeholder = "Buscar em Curtidas"
+                                )
+                                Spacer(modifier = Modifier.height(16.dp))
+                                if (filteredLikedTracks.isEmpty() && likedSearchQuery.isNotBlank()) {
+                                    HomeSearchEmpty(likedSearchQuery.trim())
+                                } else {
+                                    HomeTrackColumnsSection(
+                                        title = "Curtidas",
+                                        tracks = filteredLikedTracks,
+                                        likedIds = likedIds,
+                                        onTrackClick = onTrackClick,
+                                        onToggleLike = onToggleLike,
+                                        onPlayAll = { onPlayTrackList(filteredLikedTracks) },
+                                        onQueueClick = onQueueClick
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -868,15 +900,27 @@ private fun HomeFeedContent(
                             HomeFeedLoadState.Loading -> HomeTrendingLoading()
                             is HomeFeedLoadState.Error -> HomeTrendingError(historyState.message, onRetry)
                             HomeFeedLoadState.Empty -> HomeTrendingEmpty()
-                            else -> HomeTrackColumnsSection(
-                                title = "Histórico",
-                                tracks = historyTracks,
-                                likedIds = likedIds,
-                                onTrackClick = onTrackClick,
-                                onToggleLike = onToggleLike,
-                                onPlayAll = { onPlayTrackList(historyTracks) },
-                                onQueueClick = onQueueClick
-                            )
+                            else -> {
+                                HomeListSearchBar(
+                                    query = historySearchQuery,
+                                    onQueryChange = { historySearchQuery = it },
+                                    placeholder = "Buscar no Histórico"
+                                )
+                                Spacer(modifier = Modifier.height(16.dp))
+                                if (filteredHistoryTracks.isEmpty() && historySearchQuery.isNotBlank()) {
+                                    HomeSearchEmpty(historySearchQuery.trim())
+                                } else {
+                                    HomeTrackColumnsSection(
+                                        title = "Histórico",
+                                        tracks = filteredHistoryTracks,
+                                        likedIds = likedIds,
+                                        onTrackClick = onTrackClick,
+                                        onToggleLike = onToggleLike,
+                                        onPlayAll = { onPlayTrackList(filteredHistoryTracks) },
+                                        onQueueClick = onQueueClick
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -1207,6 +1251,117 @@ private fun HomeTrendingEmpty() {
         contentAlignment = Alignment.Center
     ) {
         Text("Nenhuma tendência disponível no momento.", color = ListenOnSurfaceVariant, fontSize = 12.sp)
+    }
+}
+
+internal fun filterHomeTracks(
+    tracks: List<RecommendedTrackUi>,
+    query: String
+): List<RecommendedTrackUi> {
+    val normalizedQuery = query.trim()
+    if (normalizedQuery.isEmpty()) return tracks
+    return tracks.filter { track ->
+        track.title.contains(normalizedQuery, ignoreCase = true) ||
+            track.artist.contains(normalizedQuery, ignoreCase = true)
+    }
+}
+
+@Composable
+private fun HomeListSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier
+) {
+    val focusManager = LocalFocusManager.current
+    val shape = RoundedCornerShape(50)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .height(44.dp)
+            .clip(shape)
+            .background(HomeTopBarBackground)
+            .border(1.dp, Color(0xFF2E2E33), shape)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = null,
+            tint = ListenOnSurfaceVariant,
+            modifier = Modifier.size(18.dp)
+        )
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        BasicTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            modifier = Modifier.weight(1f),
+            singleLine = true,
+            cursorBrush = SolidColor(Color.White),
+            textStyle = TextStyle(
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Normal
+            ),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(
+                onSearch = { focusManager.clearFocus() }
+            ),
+            decorationBox = { innerTextField ->
+                Box {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            color = ListenOnSurfaceVariant,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    innerTextField()
+                }
+            }
+        )
+
+        if (query.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable {
+                        onQueryChange("")
+                        focusManager.clearFocus()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Limpar pesquisa",
+                    tint = ListenOnSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeSearchEmpty(query: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 28.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "Nenhuma música encontrada para \"$query\".",
+            color = ListenOnSurfaceVariant,
+            fontSize = 13.sp
+        )
     }
 }
 
