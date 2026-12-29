@@ -58,6 +58,12 @@ interface ListenApi {
         @Query("album") album: String
     ): AlbumTracklistResponse
 
+    @GET("api/catalog/albums/resolve-tracks")
+    suspend fun resolveAlbumTracks(
+        @Query("artist") artist: String,
+        @Query("album") album: String
+    ): AlbumTracklistResponse
+
     @GET("api/catalog/trending")
     suspend fun getTrending(): List<YouTubeCatalogTrack>
 

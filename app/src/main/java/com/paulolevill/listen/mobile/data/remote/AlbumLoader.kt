@@ -35,5 +35,5 @@ suspend fun CatalogAlbumRepository.loadAlbumUiState(
     artist: String,
     album: String
 ): AlbumUiState {
-    return AlbumLoadResult.albumState(getAlbumTracks(provider, albumId, artist, album))
+    return AlbumLoadResult.albumState(this.getAlbumTracks(provider, albumId, artist, album))
 }

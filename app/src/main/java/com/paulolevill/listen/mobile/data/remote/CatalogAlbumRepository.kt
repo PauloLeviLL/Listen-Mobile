@@ -14,4 +14,11 @@ class CatalogAlbumRepository(
     ): ApiResult<AlbumTracklistResponse> {
         return ApiClient.safeApiCall { api.getAlbumTracks(provider, albumId, artist, album) }
     }
+
+    suspend fun resolveAlbumTracks(
+        artist: String,
+        album: String
+    ): ApiResult<AlbumTracklistResponse> {
+        return ApiClient.safeApiCall { api.resolveAlbumTracks(artist, album) }
+    }
 }

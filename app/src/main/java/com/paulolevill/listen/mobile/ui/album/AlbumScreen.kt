@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import com.paulolevill.listen.mobile.data.remote.AlbumUiState
 import com.paulolevill.listen.mobile.data.remote.CatalogAlbumRepository
 import com.paulolevill.listen.mobile.data.remote.loadAlbumUiState
+import com.paulolevill.listen.mobile.data.remote.ApiResult
 import com.paulolevill.listen.mobile.data.remote.dto.AlbumTracklistResponse
 import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
@@ -83,8 +84,22 @@ fun AlbumScreen(
                     )
                 )
                 loadedTracks = album.tracks
+            } else if (!album.artist.isNullOrBlank() && !album.title.isNullOrBlank()) {
+                state = AlbumUiState.Loading
+                when (val result = repository.resolveAlbumTracks(album.artist, album.title)) {
+                    is ApiResult.Success -> {
+                        val tracklist = result.data
+                        if (tracklist.tracks.isEmpty()) {
+                            state = AlbumUiState.Empty
+                        } else {
+                            state = AlbumUiState.Loaded(tracklist)
+                            loadedTracks = tracklist.tracks
+                        }
+                    }
+                    else -> state = AlbumUiState.Error("Não foi possível carregar a tracklist.")
+                }
             } else {
-                state = AlbumUiState.Error("Não foi possível identificar o álbum para carregar as faixas.")
+                state = AlbumUiState.Empty
             }
         } else {
             state = AlbumUiState.Loading
