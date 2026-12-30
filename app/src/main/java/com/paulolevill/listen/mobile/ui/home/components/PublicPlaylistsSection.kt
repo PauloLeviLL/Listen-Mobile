@@ -71,7 +71,7 @@ internal suspend fun loadPlayedCommunityPlaylists(
     val rows = when (result) {
         is ApiResult.Success -> result.data
         is ApiResult.HttpError -> return PublicPlaylistsUiState.Error(
-            result.apiMessage ?: "Não foi possível carregar as playlists."
+            result.apiMessage ?: "Não foi possível carregar as playlists (HTTP ${result.code})."
         )
         is ApiResult.NetworkError,
         is ApiResult.Timeout -> return PublicPlaylistsUiState.Error(
@@ -111,8 +111,28 @@ fun PublicPlaylistsSection(
     modifier: Modifier = Modifier
 ) {
     when (state) {
-        PublicPlaylistsUiState.Idle,
-        PublicPlaylistsUiState.Empty -> Unit
+        PublicPlaylistsUiState.Idle -> Unit
+
+        PublicPlaylistsUiState.Empty -> {
+            Column(modifier = modifier.fillMaxWidth()) {
+                SectionHeaderTitle(title)
+                Spacer(modifier = Modifier.height(12.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF1C1C20))
+                        .padding(horizontal = 16.dp, vertical = 18.dp)
+                ) {
+                    Text(
+                        text = "Suas playlists favoritas aparecerão aqui quando você escutar playlists.",
+                        color = Color(0xFFA1A1AA),
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp
+                    )
+                }
+            }
+        }
 
         PublicPlaylistsUiState.Loading -> {
             Column(modifier = modifier.fillMaxWidth()) {

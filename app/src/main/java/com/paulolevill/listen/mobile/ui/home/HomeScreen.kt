@@ -333,13 +333,18 @@ fun HomeScreen(
         )
     }
     var publicPlaylistsRetryNonce by remember(authUserId) { mutableIntStateOf(0) }
-    LaunchedEffect(authUserId, publicPlaylistsRetryNonce) {
+    LaunchedEffect(authUserId, publicPlaylistsRetryNonce, selectedNavigationItem) {
         val ownerSnapshot = authUserId?.trim()?.takeIf { it.isNotEmpty() }
         if (ownerSnapshot == null) {
             publicPlaylistsState = PublicPlaylistsUiState.Empty
             return@LaunchedEffect
         }
-        publicPlaylistsState = PublicPlaylistsUiState.Loading
+        if (selectedNavigationItem != "home" && publicPlaylistsState !is PublicPlaylistsUiState.Idle) {
+            return@LaunchedEffect
+        }
+        if (publicPlaylistsState !is PublicPlaylistsUiState.Success) {
+            publicPlaylistsState = PublicPlaylistsUiState.Loading
+        }
         val loaded = loadPlayedCommunityPlaylists(
             currentUserId = ownerSnapshot,
             fetchPlayedPlaylists = {
@@ -1422,7 +1427,7 @@ private fun HomeFeedContent(
                         }
 
                         PublicPlaylistsSection(
-                            title = "Playlists da comunidade",
+                            title = "Playlists favoritas",
                             state = publicPlaylistsState,
                             onPlaylistClick = onPublicPlaylistClick,
                             onRetry = onRetryPublicPlaylists
