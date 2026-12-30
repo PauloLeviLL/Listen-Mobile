@@ -2,7 +2,9 @@ package com.paulolevill.listen.mobile.data.likes
 
 import com.paulolevill.listen.mobile.data.remote.HomeApi
 import com.paulolevill.listen.mobile.data.remote.HomeFeedRepository
+import com.paulolevill.listen.mobile.data.remote.dto.AlbumLikeToggleResponse
 import com.paulolevill.listen.mobile.data.remote.dto.LikeToggleResponse
+import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
 import com.paulolevill.listen.mobile.data.remote.dto.RecommendationsResponse
 import com.paulolevill.listen.mobile.data.remote.dto.RecordListeningEventRequest
 import com.paulolevill.listen.mobile.data.remote.dto.SearchQueryLogRequest
@@ -55,6 +57,11 @@ class LikedTracksControllerTest {
             toggleCalls += 1
             return toggleHandler(track)
         }
+
+        override suspend fun getLikedAlbums(): List<RecommendedAlbumResponse> = emptyList()
+
+        override suspend fun toggleLikedAlbum(album: RecommendedAlbumResponse): AlbumLikeToggleResponse =
+            AlbumLikeToggleResponse(album.id, album.sourceProvider ?: "listen", album.sourceAlbumId ?: album.id, true)
 
         override suspend fun recordSearch(request: SearchQueryLogRequest) = Unit
     }

@@ -1,7 +1,9 @@
 package com.paulolevill.listen.mobile.data.remote
 
+import com.paulolevill.listen.mobile.data.remote.dto.AlbumLikeToggleResponse
 import com.paulolevill.listen.mobile.data.remote.dto.LikeToggleResponse
 import com.paulolevill.listen.mobile.data.remote.dto.RecommendationsResponse
+import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
 import com.paulolevill.listen.mobile.data.remote.dto.RecordListeningEventRequest
 import com.paulolevill.listen.mobile.data.remote.dto.SearchQueryLogRequest
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
@@ -33,6 +35,14 @@ interface HomeApi {
     suspend fun toggleLike(
         @Body track: YouTubeCatalogTrack
     ): LikeToggleResponse
+
+    @GET("api/library/likes/albums")
+    suspend fun getLikedAlbums(): List<RecommendedAlbumResponse>
+
+    @POST("api/library/likes/albums")
+    suspend fun toggleLikedAlbum(
+        @Body album: RecommendedAlbumResponse
+    ): AlbumLikeToggleResponse
 
     @POST("api/library/searches")
     suspend fun recordSearch(

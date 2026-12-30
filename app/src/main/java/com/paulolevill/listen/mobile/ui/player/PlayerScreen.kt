@@ -69,6 +69,7 @@ import androidx.media3.common.Player
 import com.paulolevill.listen.mobile.R
 import com.paulolevill.listen.mobile.data.auth.AuthSession
 import com.paulolevill.listen.mobile.data.auth.AuthUiState
+import com.paulolevill.listen.mobile.data.likes.LikedAlbumsController
 import com.paulolevill.listen.mobile.data.likes.LikedTracksController
 import com.paulolevill.listen.mobile.data.lyrics.LyricsCoordinator
 import com.paulolevill.listen.mobile.data.lyrics.LyricsRequest
@@ -291,6 +292,15 @@ fun PlayerScreen(
     }
     val likedTracksState by likedTracksController.state.collectAsState()
 
+    val likedAlbumsController = remember(catalogPlaybackScope) {
+        LikedAlbumsController(
+            repository = HomeFeedRepository(),
+            scope = catalogPlaybackScope,
+            onFeedback = ::showWriteError
+        )
+    }
+    val likedAlbumsState by likedAlbumsController.state.collectAsState()
+
     val artworkThemeController = remember(applicationContext, catalogPlaybackScope) {
         AlbumArtworkThemeController(
             context = applicationContext,
@@ -300,7 +310,9 @@ fun PlayerScreen(
     val artworkTheme by artworkThemeController.theme.collectAsState()
 
     LaunchedEffect(authState) {
-        likedTracksController.setAuthenticated((authState as? AuthUiState.LoggedIn)?.user?.id)
+        val userId = (authState as? AuthUiState.LoggedIn)?.user?.id
+        likedTracksController.setAuthenticated(userId)
+        likedAlbumsController.setAuthenticated(userId)
     }
 
     val playbackSessionCoordinator = remember(context) {
@@ -964,7 +976,12 @@ fun PlayerScreen(
         queueDurationMs = sessionUiState.durationMs,
         likedTracksState = likedTracksState,
         onToggleLikeTrack = { track -> likedTracksController.toggleLike(track) },
-        onRefreshLikes = { likedTracksController.refresh() },
+        likedAlbumsState = likedAlbumsState,
+        onToggleLikeAlbum = { album -> likedAlbumsController.toggleLike(album) },
+        onRefreshLikes = {
+            likedTracksController.refresh()
+            likedAlbumsController.refresh()
+        },
         artworkTheme = artworkTheme,
 
         modifier = Modifier

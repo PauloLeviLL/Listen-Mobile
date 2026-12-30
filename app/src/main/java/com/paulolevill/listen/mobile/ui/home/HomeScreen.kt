@@ -12,6 +12,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -85,6 +86,7 @@ import androidx.media3.common.util.UnstableApi
 import com.paulolevill.listen.mobile.data.auth.AuthEvent
 import com.paulolevill.listen.mobile.data.auth.AuthSession
 import com.paulolevill.listen.mobile.data.auth.AuthUiState
+import com.paulolevill.listen.mobile.data.likes.LikedAlbumsState
 import com.paulolevill.listen.mobile.data.likes.LikedTracksState
 import com.paulolevill.listen.mobile.data.likes.likeKey
 import com.paulolevill.listen.mobile.data.likes.toCatalogTrack
@@ -108,6 +110,7 @@ import com.paulolevill.listen.mobile.data.remote.HomeFeedRepository
 import com.paulolevill.listen.mobile.data.remote.dto.ArtistCardDto
 import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
+import com.paulolevill.listen.mobile.data.remote.toRecommendedAlbumUi
 import com.paulolevill.listen.mobile.data.remote.toRecommendedAlbumsUi
 import com.paulolevill.listen.mobile.data.remote.toRecommendedTracksUi
 import com.paulolevill.listen.mobile.data.remote.toCatalogTrack
@@ -244,6 +247,8 @@ fun HomeScreen(
     queueDurationMs: Long? = null,
     likedTracksState: LikedTracksState = LikedTracksState(),
     onToggleLikeTrack: (YouTubeCatalogTrack) -> Unit = {},
+    likedAlbumsState: LikedAlbumsState = LikedAlbumsState(),
+    onToggleLikeAlbum: (RecommendedAlbumResponse) -> Unit = {},
     onRefreshLikes: () -> Unit = {},
     artworkTheme: AlbumArtworkTheme = DEFAULT_ALBUM_ARTWORK_THEME
 ) {
@@ -372,6 +377,8 @@ fun HomeScreen(
                                 onPlayAlbum = onCatalogAlbumPlay,
                                 likedTracksState = likedTracksState,
                                 onToggleLike = onToggleLikeTrack,
+                                isAlbumLiked = likedAlbumsState.isLiked(selectedAlbum),
+                                onToggleAlbumLike = { onToggleLikeAlbum(selectedAlbum) },
                                 modifier = Modifier.weight(1f)
                             )
                         } else if (selectedArtist != null) {
@@ -591,6 +598,9 @@ fun HomeScreen(
                                         recommendationsState = homeFeedState.recommendationsState,
                                         trendingState = homeFeedState.trendingState,
                                         likedState = likedTracksState.loadState,
+                                        likedAlbums = likedAlbumsState.likedAlbums,
+                                        likedAlbumsState = likedAlbumsState,
+                                        onToggleLikeAlbum = onToggleLikeAlbum,
                                         historyState = homeFeedState.historyState,
                                         recommendations = homeFeedState.recommendations,
                                         trendingTracks = homeFeedState.trending,
@@ -885,6 +895,9 @@ private fun HomeFeedContent(
     recommendationsState: HomeFeedLoadState,
     trendingState: HomeFeedLoadState,
     likedState: HomeFeedLoadState,
+    likedAlbums: List<RecommendedAlbumResponse> = emptyList(),
+    likedAlbumsState: LikedAlbumsState = LikedAlbumsState(),
+    onToggleLikeAlbum: (RecommendedAlbumResponse) -> Unit = {},
     historyState: HomeFeedLoadState,
     recommendations: com.paulolevill.listen.mobile.data.remote.dto.RecommendationsResponse?,
     trendingTracks: List<RecommendedTrackUi>,
@@ -1029,10 +1042,25 @@ private fun HomeFeedContent(
                     }
 
                     HomeFeedFilter.LIKED -> {
-                        when (likedState) {
-                            HomeFeedLoadState.Loading -> HomeTrendingLoading()
-                            is HomeFeedLoadState.Error -> HomeTrendingError(likedState.message, onRetry)
-                            HomeFeedLoadState.Empty -> HomeTrendingEmpty()
+                        val trimmedLikedQuery = likedSearchQuery.trim()
+                        val filteredLikedAlbums = if (trimmedLikedQuery.isEmpty()) {
+                            likedAlbums
+                        } else {
+                            likedAlbums.filter {
+                                it.title.contains(trimmedLikedQuery, ignoreCase = true) ||
+                                    it.artist.contains(trimmedLikedQuery, ignoreCase = true)
+                            }
+                        }
+                        val hasAnyLiked = likedTracks.isNotEmpty() || likedAlbums.isNotEmpty()
+                        val isLikedLoading = likedState == HomeFeedLoadState.Loading &&
+                            likedAlbumsState.loadState == HomeFeedLoadState.Loading
+                        val likedError = (likedState as? HomeFeedLoadState.Error)?.message
+                            ?: (likedAlbumsState.loadState as? HomeFeedLoadState.Error)?.message
+
+                        when {
+                            isLikedLoading && !hasAnyLiked -> HomeTrendingLoading()
+                            likedError != null && !hasAnyLiked -> HomeTrendingError(likedError, onRetry)
+                            !hasAnyLiked -> HomeTrendingEmpty()
                             else -> {
                                 HomeListSearchBar(
                                     query = likedSearchQuery,
@@ -1040,18 +1068,31 @@ private fun HomeFeedContent(
                                     placeholder = "Buscar em Curtidas"
                                 )
                                 Spacer(modifier = Modifier.height(16.dp))
-                                if (filteredLikedTracks.isEmpty() && likedSearchQuery.isNotBlank()) {
-                                    HomeSearchEmpty(likedSearchQuery.trim())
+                                if (filteredLikedTracks.isEmpty() && filteredLikedAlbums.isEmpty() && trimmedLikedQuery.isNotEmpty()) {
+                                    HomeSearchEmpty(trimmedLikedQuery)
                                 } else {
-                                    HomeTrackColumnsSection(
-                                        title = "Curtidas",
-                                        tracks = filteredLikedTracks,
-                                        likedIds = likedIds,
-                                        onTrackClick = onTrackClick,
-                                        onToggleLike = onToggleLike,
-                                        onPlayAll = { onPlayTrackList(filteredLikedTracks) },
-                                        onQueueClick = onQueueClick
-                                    )
+                                    if (filteredLikedTracks.isNotEmpty()) {
+                                        HomeTrackColumnsSection(
+                                            title = "Músicas curtidas",
+                                            tracks = filteredLikedTracks,
+                                            likedIds = likedIds,
+                                            onTrackClick = onTrackClick,
+                                            onToggleLike = onToggleLike,
+                                            onPlayAll = { onPlayTrackList(filteredLikedTracks) },
+                                            onQueueClick = onQueueClick
+                                        )
+                                        if (filteredLikedAlbums.isNotEmpty()) {
+                                            Spacer(modifier = Modifier.height(24.dp))
+                                        }
+                                    }
+                                    if (filteredLikedAlbums.isNotEmpty()) {
+                                        HomeLikedAlbumsSection(
+                                            albums = filteredLikedAlbums,
+                                            likedAlbumsState = likedAlbumsState,
+                                            onAlbumClick = { album -> onAlbumClick(album.toRecommendedAlbumUi()) },
+                                            onToggleLike = onToggleLikeAlbum
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1560,6 +1601,54 @@ private fun HomeTrendingError(message: String, onRetry: () -> Unit) {
             ) {
                 Text("Tentar novamente", color = ListenOnSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
+        }
+    }
+}
+
+@Composable
+private fun HomeLikedAlbumsSection(
+    albums: List<RecommendedAlbumResponse>,
+    likedAlbumsState: LikedAlbumsState,
+    onAlbumClick: (RecommendedAlbumResponse) -> Unit,
+    onToggleLike: (RecommendedAlbumResponse) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "Álbuns curtidos",
+            color = Color.White,
+            fontSize = 21.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.3).sp
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            albums.forEach { album ->
+                Box(modifier = Modifier.width(148.dp)) {
+                    com.paulolevill.listen.mobile.ui.home.components.RecommendedAlbumCard(
+                        album = album.toRecommendedAlbumUi(),
+                        onClick = { onAlbumClick(album) }
+                    )
+                    com.paulolevill.listen.mobile.ui.components.LikeHeartButton(
+                        isLiked = likedAlbumsState.isLiked(album),
+                        onClick = { onToggleLike(album) },
+                        inactiveTint = Color.White,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.45f))
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(4.dp))
         }
     }
 }

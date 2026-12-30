@@ -47,6 +47,19 @@ private open class FakeHomeApi : HomeApi {
     override suspend fun toggleLike(track: YouTubeCatalogTrack): com.paulolevill.listen.mobile.data.remote.dto.LikeToggleResponse =
         com.paulolevill.listen.mobile.data.remote.dto.LikeToggleResponse(track.externalId, true)
 
+    override suspend fun getLikedAlbums(): List<com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse> =
+        emptyList()
+
+    override suspend fun toggleLikedAlbum(
+        album: com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
+    ): com.paulolevill.listen.mobile.data.remote.dto.AlbumLikeToggleResponse =
+        com.paulolevill.listen.mobile.data.remote.dto.AlbumLikeToggleResponse(
+            album.id,
+            album.sourceProvider ?: "listen",
+            album.sourceAlbumId ?: album.id,
+            true
+        )
+
     override suspend fun recordSearch(
         request: com.paulolevill.listen.mobile.data.remote.dto.SearchQueryLogRequest
     ) {
