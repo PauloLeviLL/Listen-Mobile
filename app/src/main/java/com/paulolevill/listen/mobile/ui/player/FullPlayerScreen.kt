@@ -46,7 +46,6 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -294,7 +293,7 @@ fun FullPlayerScreen(
     }
 
     BackHandler(enabled = true) {
-        if (!isYouTubeMode && showingQueue) {
+        if (showingQueue) {
             showingQueue = false
         } else {
             onClose()
@@ -333,14 +332,14 @@ fun FullPlayerScreen(
             contextPrimary = contextPrimary,
             contextSecondary = contextSecondary,
             onMinimize = {
-                if (!isYouTubeMode && showingQueue) {
+                if (showingQueue) {
                     showingQueue = false
                 } else {
                     onClose()
                 }
             },
             onMoreClick = {
-                if (!isYouTubeMode) showingQueue = !showingQueue
+                showingQueue = !showingQueue
             }
         )
 
@@ -358,6 +357,7 @@ fun FullPlayerScreen(
                     onSeekTo = onYouTubeSeekTo,
                     onPrevious = onSkipPrevious,
                     onNext = onSkipNext,
+                    onQueueClick = { showingQueue = true },
                     onEndYouTubeSession = onYouTubeEndSession,
                     lyricsState = lyricsState,
                     lyricsPositionMs = currentPosition,
@@ -375,76 +375,6 @@ fun FullPlayerScreen(
                         .weight(1f)
                         .fillMaxWidth()
                 )
-            }
-
-            showingQueue -> {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                ) {
-                    if (usesGlobalQueue) {
-                        if (globalQueue.isEmpty()) {
-                            EmptyPlayerState(
-                                message = "A fila está vazia",
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                            )
-                        } else {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                globalQueue.forEachIndexed { index, item ->
-                                    key(item.itemId) {
-                                        QueueTrackRow(
-                                            title = item.title,
-                                            artist = item.artist,
-                                            selected = index == activeIndex,
-                                            onClick = { onPlayAt(index) }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    } else if (controllerQueue.isEmpty()) {
-                        EmptyPlayerState(
-                            message = "A fila está vazia",
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                        )
-                    } else {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            controllerQueue.forEachIndexed { index, item ->
-                                key(item.mediaId + index) {
-                                    QueueTrackRow(
-                                        title = item.mediaMetadata.title?.toString(),
-                                        artist = item.mediaMetadata.artist?.toString(),
-                                        selected = index == activeIndex,
-                                        onClick = { controller?.playAt(index) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    SecondaryActionsRow(
-                        isYouTubeMode = false,
-                        onQueueClick = { showingQueue = !showingQueue },
-                        onEndYouTubeSession = {}
-                    )
-                }
             }
 
             !hasCurrentItem -> {
@@ -502,6 +432,40 @@ fun FullPlayerScreen(
                 )
             }
         }
+    }
+
+    if (showingQueue) {
+        val displayItems = remember(usesGlobalQueue, globalQueue, controllerQueue, activeIndex) {
+            if (usesGlobalQueue) {
+                buildQueueDisplayItemsFromGlobal(globalQueue, activeIndex)
+            } else {
+                controllerQueue.mapIndexed { index, item ->
+                    QueueDisplayItem(
+                        key = "media3:${item.mediaId}#$index",
+                        queueIndex = index,
+                        title = item.mediaMetadata.title?.toString().orEmpty().ifBlank { "Faixa sem título" },
+                        artist = item.mediaMetadata.artist?.toString().orEmpty(),
+                        artworkUrl = item.mediaMetadata.artworkUri?.toString()?.trim()?.takeIf { it.isNotEmpty() },
+                        isCurrent = index == activeIndex
+                    )
+                }
+            }
+        }
+        QueueBottomSheet(
+            items = displayItems,
+            isPlaying = isPlaying,
+            onSelectIndex = { index ->
+                if (usesGlobalQueue) {
+                    onPlayAt(index)
+                } else {
+                    controller?.playAt(index)
+                }
+            },
+            onTogglePlayPause = {
+                if (usesGlobalQueue) onTogglePlayPause() else controller?.togglePlayPause()
+            },
+            onDismiss = { showingQueue = false }
+        )
     }
 }
 
@@ -989,10 +953,10 @@ private fun SecondaryActionsRow(
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = {}) {
+            IconButton(onClick = onQueueClick) {
                 Icon(
-                    imageVector = Icons.Default.Share,
-                    contentDescription = "Compartilhar",
+                    imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                    contentDescription = "Abrir fila de reprodução",
                     tint = Color.White,
                     modifier = Modifier.size(22.dp)
                 )
@@ -1003,14 +967,6 @@ private fun SecondaryActionsRow(
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Encerrar sessão do YouTube",
-                        tint = Color.White
-                    )
-                }
-            } else {
-                IconButton(onClick = onQueueClick) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                        contentDescription = "Abrir fila",
                         tint = Color.White
                     )
                 }
@@ -1421,6 +1377,7 @@ private fun YouTubeEmbedPlayerContent(
     onSeekTo: (Long) -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
+    onQueueClick: () -> Unit,
     onEndYouTubeSession: () -> Unit,
     lyricsState: LyricsUiState,
     lyricsPositionMs: Long,
@@ -1583,7 +1540,7 @@ private fun YouTubeEmbedPlayerContent(
 
             SecondaryActionsRow(
                 isYouTubeMode = true,
-                onQueueClick = {},
+                onQueueClick = onQueueClick,
                 onEndYouTubeSession = onEndYouTubeSession
             )
 
