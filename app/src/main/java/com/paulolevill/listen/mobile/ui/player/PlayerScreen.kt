@@ -605,6 +605,12 @@ fun PlayerScreen(
                 playerRootOrigin.value = coordinates.positionInRoot()
             }
     ) {
+    val isPublicProfileVisible = publicProfileStack.isNotEmpty() &&
+        selectedPlaylist.value == null &&
+        !isAddingTracks.value &&
+        albumSelection.selectedAlbum == null &&
+        artistSelection.selectedArtist == null
+
     HomeScreen(
         tracks = emptyList<RecommendedTrackUi>(),
         albums = emptyList<RecommendedAlbumUi>(),
@@ -961,14 +967,17 @@ fun PlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .then(
-                if (artistSelection.selectedArtist == null) {
+                if (artistSelection.selectedArtist == null && !isPublicProfileVisible) {
                     Modifier.windowInsetsPadding(WindowInsets.statusBars)
                 } else {
                     Modifier
                 }
             )
     )
-        if (artistSelection.selectedArtist == null && !fullPlayerYouTubeOpen) {
+        if (artistSelection.selectedArtist == null &&
+            !isPublicProfileVisible &&
+            !fullPlayerYouTubeOpen
+        ) {
             // Mantém o fundo da barra de status apenas nas telas com topbar padrão.
             Box(
                 modifier = Modifier

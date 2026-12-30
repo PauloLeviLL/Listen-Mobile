@@ -13,8 +13,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -44,8 +46,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.SubcomposeAsyncImage
@@ -251,18 +256,25 @@ fun PublicUserProfileScreen(
         }
     }
 
+    val subViewTitle = when (subView) {
+        PublicProfileSubView.LIKES -> "Músicas curtidas"
+        PublicProfileSubView.FOLLOWERS -> "Seguidores"
+        PublicProfileSubView.FOLLOWING -> "Seguindo"
+        PublicProfileSubView.MAIN -> null
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(PublicBg)
+            .statusBarsPadding()
+            .navigationBarsPadding()
     ) {
-        // Barra superior
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(PublicBg)
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .height(48.dp),
+                .height(52.dp)
+                .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -282,23 +294,20 @@ fun PublicUserProfileScreen(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Voltar",
                     tint = PublicText,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(24.dp)
                 )
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = when (subView) {
-                    PublicProfileSubView.LIKES -> "Músicas curtidas"
-                    PublicProfileSubView.FOLLOWERS -> "Seguidores"
-                    PublicProfileSubView.FOLLOWING -> "Seguindo"
-                    PublicProfileSubView.MAIN -> "@$username"
-                },
-                color = PublicText,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (subViewTitle != null) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = subViewTitle,
+                    color = PublicText,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         when {
@@ -332,8 +341,8 @@ fun PublicUserProfileScreen(
             subView == PublicProfileSubView.LIKES -> {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (likesError != null) {
                         item {
@@ -379,8 +388,8 @@ fun PublicUserProfileScreen(
             subView == PublicProfileSubView.FOLLOWERS || subView == PublicProfileSubView.FOLLOWING -> {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     when {
                         socialLoading && socialUsers.isEmpty() -> item {
@@ -443,53 +452,61 @@ fun PublicUserProfileScreen(
 
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
                     item {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            horizontalArrangement = Arrangement.spacedBy(18.dp)
                         ) {
                             PublicAvatar(
                                 name = displayName,
                                 avatarUrl = user.avatarUrl,
-                                sizeDp = 82
+                                sizeDp = 112
                             )
 
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 Text(
                                     text = displayName,
                                     color = PublicText,
-                                    fontSize = 22.sp,
+                                    fontSize = 26.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    text = "@${user.username}",
-                                    color = PublicMuted,
-                                    fontSize = 13.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
                                     Text(
-                                        text = "${user.followersCount} seguidores",
-                                        color = PublicText,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium,
+                                        text = buildAnnotatedString {
+                                            withStyle(SpanStyle(color = PublicText, fontWeight = FontWeight.SemiBold)) {
+                                                append("${user.followersCount}")
+                                            }
+                                            append(" seguidores")
+                                        },
+                                        color = PublicMuted,
+                                        fontSize = 14.sp,
                                         modifier = Modifier.clickable {
                                             subView = PublicProfileSubView.FOLLOWERS
                                         }
                                     )
+                                    Text(text = "•", color = PublicMuted, fontSize = 14.sp)
                                     Text(
-                                        text = "${user.followingCount} seguindo",
-                                        color = PublicText,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium,
+                                        text = buildAnnotatedString {
+                                            withStyle(SpanStyle(color = PublicText, fontWeight = FontWeight.SemiBold)) {
+                                                append("${user.followingCount}")
+                                            }
+                                            append(" seguindo")
+                                        },
+                                        color = PublicMuted,
+                                        fontSize = 14.sp,
                                         modifier = Modifier.clickable {
                                             subView = PublicProfileSubView.FOLLOWING
                                         }
@@ -506,9 +523,10 @@ fun PublicUserProfileScreen(
                                     onClick = { toggleFollow() },
                                     enabled = !followBusy,
                                     shape = RoundedCornerShape(50),
-                                    border = BorderStroke(1.dp, Color(0xFF6B6B72)),
+                                    border = BorderStroke(1.dp, Color(0xFF7A7A82)),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = PublicText),
-                                    modifier = Modifier.height(38.dp)
+                                    contentPadding = PaddingValues(horizontal = 22.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(36.dp)
                                 ) {
                                     Text("Seguindo", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 }
@@ -521,7 +539,8 @@ fun PublicUserProfileScreen(
                                         containerColor = Color.White,
                                         contentColor = Color(0xFF121212)
                                     ),
-                                    modifier = Modifier.height(38.dp)
+                                    contentPadding = PaddingValues(horizontal = 22.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(36.dp)
                                 ) {
                                     Text("Seguir", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 }
@@ -533,7 +552,7 @@ fun PublicUserProfileScreen(
                         Text(
                             text = "Músicas curtidas",
                             color = PublicText,
-                            fontSize = 18.sp,
+                            fontSize = 19.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -542,17 +561,16 @@ fun PublicUserProfileScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(PublicSurface)
+                                .clip(RoundedCornerShape(6.dp))
                                 .clickable { subView = PublicProfileSubView.LIKES }
-                                .padding(10.dp),
+                                .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(52.dp)
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .size(58.dp)
+                                    .clip(RoundedCornerShape(4.dp))
                                     .background(ListenSurfaceHigh),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -567,13 +585,15 @@ fun PublicUserProfileScreen(
                                 Text(
                                     text = "Músicas Curtidas",
                                     color = PublicText,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = "$likesTotalCount músicas",
                                     color = PublicMuted,
-                                    fontSize = 12.sp
+                                    fontSize = 13.sp
                                 )
                             }
                         }
@@ -583,7 +603,7 @@ fun PublicUserProfileScreen(
                         Text(
                             text = "Playlists",
                             color = PublicText,
-                            fontSize = 18.sp,
+                            fontSize = 19.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -605,12 +625,12 @@ fun PublicUserProfileScreen(
                                     .clickable { onPlaylistClick(pl) }
                                     .padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(54.dp)
-                                        .clip(RoundedCornerShape(6.dp))
+                                        .size(58.dp)
+                                        .clip(RoundedCornerShape(4.dp))
                                         .background(ListenSurfaceHigh),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -637,7 +657,7 @@ fun PublicUserProfileScreen(
                                     Text(
                                         text = pl.name,
                                         color = PublicText,
-                                        fontSize = 15.sp,
+                                        fontSize = 16.sp,
                                         fontWeight = FontWeight.Medium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -645,7 +665,7 @@ fun PublicUserProfileScreen(
                                     Text(
                                         text = "${pl.trackCount} músicas",
                                         color = PublicMuted,
-                                        fontSize = 12.sp
+                                        fontSize = 13.sp
                                     )
                                 }
                             }
@@ -667,29 +687,22 @@ private fun PublicUserRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
+            .background(PublicSurface)
             .clickable(onClick = onClick)
-            .padding(vertical = 4.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         PublicAvatar(name = name, avatarUrl = user.avatarUrl, sizeDp = 46)
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = name,
-                color = PublicText,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "@${user.username}",
-                color = PublicMuted,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Text(
+            text = name,
+            color = PublicText,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 
@@ -711,8 +724,8 @@ private fun PublicLikedTrackRow(
     ) {
         Box(
             modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(6.dp))
+                .size(52.dp)
+                .clip(RoundedCornerShape(4.dp))
                 .background(ListenSurfaceHigh),
             contentAlignment = Alignment.Center
         ) {
@@ -734,7 +747,7 @@ private fun PublicLikedTrackRow(
             Text(
                 text = track.title.ifBlank { "Música sem título" },
                 color = PublicText,
-                fontSize = 14.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -742,7 +755,7 @@ private fun PublicLikedTrackRow(
             Text(
                 text = track.artist.ifBlank { "Artista desconhecido" },
                 color = PublicMuted,
-                fontSize = 12.sp,
+                fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
