@@ -124,6 +124,8 @@ fun PlaylistScreen(
     onTrackClick: (YouTubeCatalogTrack) -> Unit = {},
     likedTracksState: LikedTracksState = LikedTracksState(),
     onToggleLike: ((YouTubeCatalogTrack) -> Unit)? = null,
+    isReadOnly: Boolean = false,
+    ownerName: String? = null,
     modifier: Modifier = Modifier
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -209,32 +211,34 @@ fun PlaylistScreen(
                         onDismissRequest = { showMenu = false },
                         modifier = Modifier.background(PlaylistSurface)
                     ) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    "Renomear playlist",
-                                    color = Color.White
-                                )
-                            },
-                            onClick = {
-                                showMenu = false
-                                editedName = playlist.name
-                                showRenameDialog = true
-                            }
-                        )
+                        if (!isReadOnly) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        "Renomear playlist",
+                                        color = Color.White
+                                    )
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    editedName = playlist.name
+                                    showRenameDialog = true
+                                }
+                            )
 
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    "Alterar capa",
-                                    color = Color.White
-                                )
-                            },
-                            onClick = {
-                                showMenu = false
-                                onPickCoverClick?.invoke()
-                            }
-                        )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        "Alterar capa",
+                                        color = Color.White
+                                    )
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    onPickCoverClick?.invoke()
+                                }
+                            )
+                        }
 
                         DropdownMenuItem(
                             text = {
@@ -251,7 +255,7 @@ fun PlaylistScreen(
 
                         // C3: exclusão existe apenas no remoto (o
                         // repositório local não exclui — decisão C1).
-                        if (playlist.isRemote) {
+                        if (playlist.isRemote && !isReadOnly) {
                             DropdownMenuItem(
                                 text = {
                                     Text(
@@ -309,9 +313,13 @@ fun PlaylistScreen(
                                 .background(
                                     Brush.linearGradient(selectedCover.colors)
                                 )
-                                .clickable {
-                                    onPickCoverClick?.invoke()
-                                },
+                                .then(
+                                    if (!isReadOnly) {
+                                        Modifier.clickable { onPickCoverClick?.invoke() }
+                                    } else {
+                                        Modifier
+                                    }
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
                             val headerCoverUrl = resolvePlaylistCoverUrl(
@@ -319,6 +327,8 @@ fun PlaylistScreen(
                                 coverUrl = playlist.coverUrl,
                                 customCoverUrl = playlist.customCoverUrl
                             )
+                            val fallbackIcon = if (isReadOnly) Icons.Default.MusicNote else Icons.Default.Edit
+                            val fallbackDesc = if (isReadOnly) "Sem capa" else "Alterar capa"
                             if (headerCoverUrl != null) {
                                 SubcomposeAsyncImage(
                                     model = headerCoverUrl,
@@ -327,16 +337,16 @@ fun PlaylistScreen(
                                     contentScale = ContentScale.Crop,
                                     loading = {
                                         Icon(
-                                            imageVector = Icons.Default.Edit,
-                                            contentDescription = "Alterar capa",
+                                            imageVector = fallbackIcon,
+                                            contentDescription = fallbackDesc,
                                             tint = Color.White.copy(alpha = 0.88f),
                                             modifier = Modifier.size(38.dp)
                                         )
                                     },
                                     error = {
                                         Icon(
-                                            imageVector = Icons.Default.Edit,
-                                            contentDescription = "Alterar capa",
+                                            imageVector = fallbackIcon,
+                                            contentDescription = fallbackDesc,
                                             tint = Color.White.copy(alpha = 0.88f),
                                             modifier = Modifier.size(38.dp)
                                         )
@@ -344,8 +354,8 @@ fun PlaylistScreen(
                                 )
                             } else {
                                 Icon(
-                                    imageVector = Icons.Default.Edit,
-                                    contentDescription = "Alterar capa",
+                                    imageVector = fallbackIcon,
+                                    contentDescription = fallbackDesc,
                                     tint = Color.White.copy(alpha = 0.88f),
                                     modifier = Modifier.size(38.dp)
                                 )
@@ -372,31 +382,33 @@ fun PlaylistScreen(
                                     modifier = Modifier.weight(1f)
                                 )
 
-                                Spacer(modifier = Modifier.width(8.dp))
+                                if (!isReadOnly) {
+                                    Spacer(modifier = Modifier.width(8.dp))
 
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = PlaylistPillSurface,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        PlaylistBorder
-                                    )
-                                ) {
-                                    Text(
-                                        text = "Alterar",
-                                        color = Color.White,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier
-                                            .clickable {
-                                                editedName = playlist.name
-                                                showRenameDialog = true
-                                            }
-                                            .padding(
-                                                horizontal = 14.dp,
-                                                vertical = 7.dp
-                                            )
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = PlaylistPillSurface,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            PlaylistBorder
+                                        )
+                                    ) {
+                                        Text(
+                                            text = "Alterar",
+                                            color = Color.White,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier
+                                                .clickable {
+                                                    editedName = playlist.name
+                                                    showRenameDialog = true
+                                                }
+                                                .padding(
+                                                    horizontal = 14.dp,
+                                                    vertical = 7.dp
+                                                )
+                                        )
+                                    }
                                 }
                             }
 
@@ -422,6 +434,9 @@ fun PlaylistScreen(
 
                                 Spacer(modifier = Modifier.width(6.dp))
 
+                                val displayOwner = ownerName?.trim()?.takeIf { it.isNotEmpty() } ?: "Usuário"
+                                val ownerInitial = displayOwner.firstOrNull()?.uppercaseChar()?.toString() ?: "U"
+
                                 Box(
                                     modifier = Modifier
                                         .size(24.dp)
@@ -430,7 +445,7 @@ fun PlaylistScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "P",
+                                        text = ownerInitial,
                                         color = Color.White,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold
@@ -440,7 +455,7 @@ fun PlaylistScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
 
                                 Text(
-                                    text = "Paulo Levi",
+                                    text = displayOwner,
                                     color = Color.White,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -472,37 +487,39 @@ fun PlaylistScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 18.dp)
             ) {
-                Spacer(modifier = Modifier.height(10.dp))
+                if (!isReadOnly) {
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Button(
-                        onClick = onAddTracks,
-                        shape = RoundedCornerShape(50),
-                        contentPadding = PaddingValues(
-                            horizontal = 24.dp,
-                            vertical = 12.dp
-                        ),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.White,
-                            contentColor = Color(0xFF121212)
-                        )
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Button(
+                            onClick = onAddTracks,
+                            shape = RoundedCornerShape(50),
+                            contentPadding = PaddingValues(
+                                horizontal = 24.dp,
+                                vertical = 12.dp
+                            ),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color.White,
+                                contentColor = Color(0xFF121212)
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
 
-                        Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
 
-                        Text(
-                            text = "Adicionar a esta playlist",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                            Text(
+                                text = "Adicionar a esta playlist",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
 

@@ -128,6 +128,7 @@ import com.paulolevill.listen.mobile.ui.library.LibraryScreen
 import com.paulolevill.listen.mobile.ui.playlist.AddTracksScreen
 import com.paulolevill.listen.mobile.ui.playlist.AddTracksSubmitResult
 import com.paulolevill.listen.mobile.ui.playlist.CreatePlaylistScreen
+import com.paulolevill.listen.mobile.data.social.isSameUser
 import com.paulolevill.listen.mobile.ui.playlist.PlaylistScreen
 import com.paulolevill.listen.mobile.ui.playlist.addTrackCandidateKey
 import com.paulolevill.listen.mobile.ui.profile.ProfileScreen
@@ -371,6 +372,52 @@ fun HomeScreen(
                                 onToggleLike = onToggleLikeTrack,
                                 modifier = Modifier.weight(1f)
                             )
+                        } else if (isAddingTracks && selectedPlaylist != null) {
+                            val existingKeys = remember(playlistDetailState) {
+                                (playlistDetailState as? PlaylistDetailUiState.Success)
+                                    ?.tracks
+                                    ?.map { addTrackCandidateKey(it) }
+                                    ?.toSet()
+                                    ?: emptySet()
+                            }
+                            AddTracksScreen(
+                                playlistName = selectedPlaylist.name,
+                                onBack = onAddTracksBack,
+                                existingTrackKeys = existingKeys,
+                                likedTracks = likedTracksState.likedTracks,
+                                likedLoadState = likedTracksState.loadState,
+                                onRetryLikes = onRefreshLikes,
+                                onConfirmAddTracks = onConfirmAddTracks,
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else if (selectedPlaylist != null) {
+                            val isOwnPlaylist = playlists.any { it.id == selectedPlaylist.id } ||
+                                selectedPublicUsername == null ||
+                                isSameUser(selectedPublicUsername, authUser?.username)
+                            val playlistOwnerName = if (isOwnPlaylist) {
+                                authUser?.displayName?.trim()?.takeIf { it.isNotEmpty() }
+                                    ?: authUser?.username?.trim()?.takeIf { it.isNotEmpty() }
+                            } else {
+                                selectedPublicUsername
+                            }
+                            PlaylistScreen(
+                                playlist = selectedPlaylist,
+                                onBack = onPlaylistBack,
+                                onRename = onPlaylistRename,
+                                onCoverChange = onPlaylistCoverChange,
+                                onPickCoverClick = { onPlaylistPickCover(selectedPlaylist) },
+                                onShare = onPlaylistShare,
+                                onAddTracks = onPlaylistAddTracks,
+                                onDelete = onPlaylistDelete,
+                                detailState = playlistDetailState,
+                                onDetailRetry = onRetryPlaylistDetail,
+                                onTrackClick = onCatalogTrackClick,
+                                likedTracksState = likedTracksState,
+                                onToggleLike = onToggleLikeTrack,
+                                isReadOnly = !isOwnPlaylist,
+                                ownerName = playlistOwnerName,
+                                modifier = Modifier.weight(1f)
+                            )
                         } else if (selectedPublicUsername != null) {
                             PublicUserProfileScreen(
                                 username = selectedPublicUsername,
@@ -393,41 +440,6 @@ fun HomeScreen(
                                 onReduceMotionChange = onReduceMotionChange,
                                 onBack = onSettingsClose,
                                 onSignOut = { showLogoutConfirm = true },
-                                modifier = Modifier.weight(1f)
-                            )
-                        } else if (isAddingTracks && selectedPlaylist != null) {
-                            val existingKeys = remember(playlistDetailState) {
-                                (playlistDetailState as? PlaylistDetailUiState.Success)
-                                    ?.tracks
-                                    ?.map { addTrackCandidateKey(it) }
-                                    ?.toSet()
-                                    ?: emptySet()
-                            }
-                            AddTracksScreen(
-                                playlistName = selectedPlaylist.name,
-                                onBack = onAddTracksBack,
-                                existingTrackKeys = existingKeys,
-                                likedTracks = likedTracksState.likedTracks,
-                                likedLoadState = likedTracksState.loadState,
-                                onRetryLikes = onRefreshLikes,
-                                onConfirmAddTracks = onConfirmAddTracks,
-                                modifier = Modifier.weight(1f)
-                            )
-                        } else if (selectedPlaylist != null) {
-                            PlaylistScreen(
-                                playlist = selectedPlaylist,
-                                onBack = onPlaylistBack,
-                                onRename = onPlaylistRename,
-                                onCoverChange = onPlaylistCoverChange,
-                                onPickCoverClick = { onPlaylistPickCover(selectedPlaylist) },
-                                onShare = onPlaylistShare,
-                                onAddTracks = onPlaylistAddTracks,
-                                onDelete = onPlaylistDelete,
-                                detailState = playlistDetailState,
-                                onDetailRetry = onRetryPlaylistDetail,
-                                onTrackClick = onCatalogTrackClick,
-                                likedTracksState = likedTracksState,
-                                onToggleLike = onToggleLikeTrack,
                                 modifier = Modifier.weight(1f)
                             )
                         } else {
