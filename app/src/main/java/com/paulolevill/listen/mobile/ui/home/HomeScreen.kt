@@ -96,7 +96,11 @@ import com.paulolevill.listen.mobile.data.playlist.PlaylistMigrationController
 import com.paulolevill.listen.mobile.data.playlist.PlaylistMigrationUiState
 import com.paulolevill.listen.mobile.data.remote.ApiResult
 import com.paulolevill.listen.mobile.data.remote.CatalogSearchRepository
+import com.paulolevill.listen.mobile.data.remote.CatalogSearchStreamEvent
+import com.paulolevill.listen.mobile.data.remote.CatalogSearchStreamHttpException
 import com.paulolevill.listen.mobile.data.remote.CatalogSearchUiState
+import com.paulolevill.listen.mobile.data.remote.dto.CatalogSearchOverviewResponse
+import com.paulolevill.listen.mobile.data.remote.reduceCatalogSearchStreamEvent
 import com.paulolevill.listen.mobile.data.remote.HomeFeedRepository
 import com.paulolevill.listen.mobile.data.remote.dto.ArtistCardDto
 import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
@@ -459,6 +463,46 @@ fun HomeScreen(
                                                 is ApiResult.NetworkError -> CatalogSearchUiState.Error("Sem conexão com a internet.")
                                                 is ApiResult.Timeout -> CatalogSearchUiState.Error("A busca demorou demais. Tente novamente.")
                                                 is ApiResult.InvalidResponse -> CatalogSearchUiState.Error("Resposta inválida do servidor.")
+                                            }
+                                        },
+                                        onPerformSearchProgressively = { q, emitState ->
+                                            var accumulated = CatalogSearchOverviewResponse(query = q)
+                                            var hasAnyResult = false
+                                            var receivedDone = false
+                                            try {
+                                                catalogSearchRepository.searchStream(q).collect { event ->
+                                                    when (event) {
+                                                        is CatalogSearchStreamEvent.Done -> {
+                                                            receivedDone = true
+                                                            emitState(
+                                                                if (hasAnyResult) CatalogSearchUiState.Success(accumulated)
+                                                                else CatalogSearchUiState.Empty
+                                                            )
+                                                        }
+                                                        is CatalogSearchStreamEvent.Tracks,
+                                                        is CatalogSearchStreamEvent.Albums,
+                                                        is CatalogSearchStreamEvent.Artists -> {
+                                                            accumulated = reduceCatalogSearchStreamEvent(accumulated, event)
+                                                            hasAnyResult = accumulated.tracks.isNotEmpty() ||
+                                                                accumulated.albums.isNotEmpty() ||
+                                                                accumulated.artists.isNotEmpty()
+                                                            if (hasAnyResult) {
+                                                                emitState(CatalogSearchUiState.Success(accumulated))
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (!receivedDone && !hasAnyResult) {
+                                                    emitState(CatalogSearchUiState.Error("Não foi possível carregar os resultados."))
+                                                }
+                                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                                throw e
+                                            } catch (_: java.net.SocketTimeoutException) {
+                                                if (!hasAnyResult) emitState(CatalogSearchUiState.Error("A busca demorou demais. Tente novamente."))
+                                            } catch (_: CatalogSearchStreamHttpException) {
+                                                if (!hasAnyResult) emitState(CatalogSearchUiState.Error("Não foi possível carregar os resultados."))
+                                            } catch (_: java.io.IOException) {
+                                                if (!hasAnyResult) emitState(CatalogSearchUiState.Error("Sem conexão com a internet."))
                                             }
                                         },
                                         onSearchStateChange = { searchState = it },

@@ -661,6 +661,7 @@ fun PlayerScreen(
         onNavigationItemSelected = { item ->
             isAddingTracks.value = false
             selectedPlaylist.value = null
+            publicProfileStack.clear()
             artistSelection.close()
             albumSelection.close()
             selectedNavigationItem.value = item
@@ -675,6 +676,7 @@ fun PlayerScreen(
         },
 
         onProfileOpen = {
+            publicProfileStack.clear()
             selectedNavigationItem.value = "profile"
         },
 
@@ -686,6 +688,7 @@ fun PlayerScreen(
         onQueueClick = {
             isAddingTracks.value = false
             selectedPlaylist.value = null
+            publicProfileStack.clear()
             selectedNavigationItem.value = "queue"
         },
 

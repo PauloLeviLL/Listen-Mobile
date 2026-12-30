@@ -29,6 +29,16 @@ fun trackLikeKey(provider: String?, externalId: String?): String? {
 
 fun YouTubeCatalogTrack.likeKey(): String? = trackLikeKey(provider, externalId)
 
+internal fun normalizeTrackForLike(track: YouTubeCatalogTrack): YouTubeCatalogTrack =
+    track.copy(
+        provider = track.provider.trim().lowercase(Locale.ROOT),
+        externalId = track.externalId.trim(),
+        title = track.title.trim().take(300),
+        artist = track.artist.trim().take(200),
+        album = track.album.trim().take(200),
+        artworkUrl = track.artworkUrl.trim().take(512)
+    )
+
 fun RecommendedTrackUi.likeKey(): String? = trackLikeKey(provider, externalId)
 
 fun YouTubeEmbedTrack.toCatalogTrack(): YouTubeCatalogTrack = YouTubeCatalogTrack(
@@ -156,6 +166,7 @@ class LikedTracksController(
             return
         }
 
+        val normalizedTrack = normalizeTrackForLike(track)
         val capturedAuthGen = authGeneration
         val version = (pendingVersionsByKey[key] ?: 0L) + 1L
         pendingVersionsByKey[key] = version
@@ -163,14 +174,14 @@ class LikedTracksController(
         val before = _state.value
         val wasLiked = key in before.likedKeys
         val previousIndex = before.likedTracks.indexOfFirst { it.likeKey() == key }
-        val previousTrack = before.likedTracks.getOrNull(previousIndex) ?: track
+        val previousTrack = before.likedTracks.getOrNull(previousIndex) ?: normalizedTrack
         val optimisticLiked = !wasLiked
 
         // Atualização otimista imediata.
-        applyTrackState(key = key, track = track, isLiked = optimisticLiked)
+        applyTrackState(key = key, track = normalizedTrack, isLiked = optimisticLiked)
 
         scope.launch {
-            when (val result = repository.toggleLike(track)) {
+            when (val result = repository.toggleLike(normalizedTrack)) {
                 is ApiResult.Success -> {
                     if (capturedAuthGen != authGeneration ||
                         pendingVersionsByKey[key] != version
@@ -205,7 +216,7 @@ class LikedTracksController(
                         is ApiResult.HttpError -> if (result.code == 401) {
                             "Sua sessão expirou. Entre novamente."
                         } else {
-                            "Não foi possível atualizar a curtida."
+                            result.apiMessage ?: "Não foi possível atualizar a curtida."
                         }
                         else -> "Não foi possível atualizar a curtida."
                     }

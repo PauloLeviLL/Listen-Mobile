@@ -165,6 +165,65 @@ class LikedTracksControllerTest {
     }
 
     @Test
+    fun `normalizeTrackForLike normaliza provider e externalId e limita metadados aos limites do banco`() {
+        val longTitle = "T".repeat(400)
+        val longArtist = "A".repeat(250)
+        val longAlbum = "B".repeat(250)
+        val longArtwork = "https://img.example/" + "x".repeat(600)
+
+        val raw = YouTubeCatalogTrack(
+            provider = "  YouTube  ",
+            externalId = "  dQw4w9WgXcQ  ",
+            title = "  $longTitle  ",
+            artist = "  $longArtist  ",
+            album = "  $longAlbum  ",
+            durationSeconds = 213,
+            artworkUrl = "  $longArtwork  "
+        )
+
+        val normalized = normalizeTrackForLike(raw)
+
+        assertEquals("youtube", normalized.provider)
+        assertEquals("dQw4w9WgXcQ", normalized.externalId)
+        assertEquals(300, normalized.title.length)
+        assertEquals(200, normalized.artist.length)
+        assertEquals(200, normalized.album.length)
+        assertEquals(512, normalized.artworkUrl.length)
+    }
+
+    @Test
+    fun `toggleLike envia payload normalizado para a api`() = runTest {
+        var sentTrack: YouTubeCatalogTrack? = null
+        val api = FakeHomeApi().apply {
+            toggleHandler = { track ->
+                sentTrack = track
+                LikeToggleResponse(externalId = track.externalId, isLiked = true)
+            }
+        }
+        val controller = createController(api)
+
+        controller.setAuthenticated("user-1")
+        advanceUntilIdle()
+
+        controller.toggleLike(
+            YouTubeCatalogTrack(
+                provider = " YouTube ",
+                externalId = " abc123 ",
+                title = " Musica ",
+                artist = " Artista ",
+                artworkUrl = "https://img/" + "a".repeat(700)
+            )
+        )
+        advanceUntilIdle()
+
+        assertEquals("youtube", sentTrack?.provider)
+        assertEquals("abc123", sentTrack?.externalId)
+        assertEquals("Musica", sentTrack?.title)
+        assertEquals("Artista", sentTrack?.artist)
+        assertEquals(512, sentTrack?.artworkUrl?.length)
+    }
+
+    @Test
     fun `usuario deslogado nao chama api e recebe feedback`() = runTest {
         val api = FakeHomeApi()
         val messages = mutableListOf<String>()

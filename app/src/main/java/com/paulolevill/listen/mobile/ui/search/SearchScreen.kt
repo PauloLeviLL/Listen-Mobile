@@ -55,11 +55,15 @@ import com.paulolevill.listen.mobile.data.remote.CatalogSearchUiState
 import com.paulolevill.listen.mobile.data.remote.dto.ArtistCardDto
 import com.paulolevill.listen.mobile.data.remote.dto.PublicUserResponse
 import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
+import com.paulolevill.listen.mobile.data.remote.dto.UserSearchResponse
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
 import com.paulolevill.listen.mobile.data.social.filterOutCurrentUser
 import com.paulolevill.listen.mobile.ui.components.LikeHeartButton
 import coil3.compose.SubcomposeAsyncImage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val SearchBackground = Color(0xFF09090B)
 private val SearchSurface = Color(0xFF141416)
@@ -68,11 +72,56 @@ private val SearchBorder = Color(0xFF2E2E33)
 private val SearchText = Color.White
 private val SearchMuted = Color(0xFFA1A1AA)
 
+internal suspend fun executeParallelSearch(
+    query: String,
+    currentUsername: String?,
+    searchUsers: suspend (String) -> ApiResult<UserSearchResponse>,
+    performCatalogSearch: suspend (String) -> CatalogSearchUiState,
+    onUsersResult: (List<PublicUserResponse>) -> Unit,
+    onCatalogResult: (CatalogSearchUiState) -> Unit,
+    performCatalogSearchProgressively: (suspend (String, (CatalogSearchUiState) -> Unit) -> Unit)? = null
+) = coroutineScope {
+    launch {
+        val users = try {
+            when (val usersRes = searchUsers(query)) {
+                is ApiResult.Success -> filterOutCurrentUser(usersRes.data.users, currentUsername)
+                else -> emptyList()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+        onUsersResult(users)
+    }
+    launch {
+        if (performCatalogSearchProgressively != null) {
+            try {
+                performCatalogSearchProgressively(query, onCatalogResult)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                onCatalogResult(CatalogSearchUiState.Error("Não foi possível carregar os resultados."))
+            }
+        } else {
+            val catalogState = try {
+                performCatalogSearch(query)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                CatalogSearchUiState.Error("Não foi possível carregar os resultados.")
+            }
+            onCatalogResult(catalogState)
+        }
+    }
+}
+
 @Composable
 fun SearchScreen(
     recentSearches: List<String>,
     searchState: CatalogSearchUiState,
     onPerformSearch: suspend (String) -> CatalogSearchUiState,
+    onPerformSearchProgressively: (suspend (String, (CatalogSearchUiState) -> Unit) -> Unit)? = null,
     onSearchStateChange: (CatalogSearchUiState) -> Unit,
     onBack: () -> Unit,
     onSearchSubmitted: (String) -> Unit,
@@ -128,13 +177,15 @@ fun SearchScreen(
 
         onSearchStateChange(CatalogSearchUiState.Loading)
         onLastSearchedQueryChange(normalizedQuery)
-        val usersRes = ApiClient.safeApiCall { ApiClient.api.searchUsers(normalizedQuery) }
-        userResults = if (usersRes is ApiResult.Success) {
-            filterOutCurrentUser(usersRes.data.users, currentUsername)
-        } else {
-            emptyList()
-        }
-        onSearchStateChange(onPerformSearch(normalizedQuery))
+        executeParallelSearch(
+            query = normalizedQuery,
+            currentUsername = currentUsername,
+            searchUsers = { q -> ApiClient.safeApiCall { ApiClient.api.searchUsers(q) } },
+            performCatalogSearch = onPerformSearch,
+            onUsersResult = { userResults = it },
+            onCatalogResult = onSearchStateChange,
+            performCatalogSearchProgressively = onPerformSearchProgressively
+        )
     }
 
     fun submitSearch(value: String = normalizedQuery) {

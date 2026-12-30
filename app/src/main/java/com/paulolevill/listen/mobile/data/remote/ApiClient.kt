@@ -23,11 +23,11 @@ object ApiClient {
 
     private const val DEFAULT_TIMEOUT_SECONDS = 30L
 
-    private val json = Json {
+    internal val json = Json {
         ignoreUnknownKeys = true
     }
 
-    private val okHttpClient: OkHttpClient by lazy {
+    internal val okHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .addInterceptor(AuthInterceptor())
             .addInterceptor(SessionExpiredInterceptor())
@@ -36,6 +36,9 @@ object ApiClient {
             .writeTimeout(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .build()
     }
+
+    internal fun normalizedBaseUrl(baseUrl: String = BuildConfig.LISTEN_API_BASE_URL): String =
+        if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
 
     val api: ListenApi by lazy {
         createApi(BuildConfig.LISTEN_API_BASE_URL)
