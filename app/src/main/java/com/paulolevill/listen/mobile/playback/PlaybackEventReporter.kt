@@ -3,9 +3,9 @@ package com.paulolevill.listen.mobile.playback
 import com.paulolevill.listen.mobile.data.remote.HomeApi
 import com.paulolevill.listen.mobile.data.remote.ApiClient
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 private const val MINIMUM_LISTEN_SECONDS = 30
 
@@ -54,9 +54,18 @@ class PlaybackEventReporter(
                         skippedEarly = !completed && listenedSeconds in 1 until 30
                     )
                 )
-                api.recordListeningHistory(track)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
-                // Reporting must never affect playback. Falhas de rede são toleradas.
+                // Reporting must never affect playback or block history recording.
+            }
+
+            try {
+                api.recordListeningHistory(track)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Reporting must never affect playback.
             }
         }
     }

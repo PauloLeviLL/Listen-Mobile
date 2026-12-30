@@ -103,12 +103,11 @@ object ApiClient {
     private fun extractApiMessage(e: HttpException): String? = try {
         val body = e.response()?.errorBody()?.string()
 
-        val element = body?.let { json.parseToJsonElement(it) }
+        val element = body?.let { json.parseToJsonElement(it) } as? JsonObject
 
-        (element as? JsonObject)
-            ?.get("message")
-            ?.jsonPrimitive
-            ?.contentOrNull
+        element?.get("message")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            ?: element?.get("detail")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            ?: element?.get("title")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
     } catch (_: Exception) {
         null
     }

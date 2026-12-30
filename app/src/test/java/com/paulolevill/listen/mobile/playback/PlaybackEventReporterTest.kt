@@ -20,6 +20,7 @@ private open class FakeHomeApi : HomeApi {
     val recordedEvents = mutableListOf<RecordListeningEventRequest>()
     val recordedHistory = mutableListOf<YouTubeCatalogTrack>()
     var throwOnHistory = false
+    var throwOnEvent: Exception? = null
 
     override suspend fun getHomeRecommendations() = com.paulolevill.listen.mobile.data.remote.dto.RecommendationsResponse(
         shelves = emptyList(),
@@ -34,6 +35,7 @@ private open class FakeHomeApi : HomeApi {
     override suspend fun recordListeningEvent(
         request: RecordListeningEventRequest
     ) {
+        throwOnEvent?.let { throw it }
         recordedEvents.add(request)
     }
 
@@ -188,6 +190,18 @@ class PlaybackEventReporterTest {
         advanceUntilIdle()
 
         assertEquals(0, api.recordedHistory.size)
+    }
+
+    @Test
+    fun falha_em_evento_de_recomendacao_nao_impede_historico() = runTest {
+        val api = FakeHomeApi().apply { throwOnEvent = RuntimeException("recommendations failed") }
+        val reporter = PlaybackEventReporter(api = api, scope = this)
+        val item = media3Item()
+        reporter.reportEnded(item, positionMs = 200_000, completed = true, sessionToken = 11)
+        advanceUntilIdle()
+
+        assertEquals(0, api.recordedEvents.size)
+        assertEquals(1, api.recordedHistory.size)
     }
 
     @Test

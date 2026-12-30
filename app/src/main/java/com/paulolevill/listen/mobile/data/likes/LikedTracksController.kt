@@ -213,10 +213,12 @@ class LikedTracksController(
                     val message = when (result) {
                         is ApiResult.NetworkError -> "Sem conexão. Não foi possível atualizar a curtida."
                         is ApiResult.Timeout -> "A operação demorou demais. Tente novamente."
+                        is ApiResult.InvalidResponse -> "Resposta inválida ao atualizar a curtida."
                         is ApiResult.HttpError -> if (result.code == 401) {
                             "Sua sessão expirou. Entre novamente."
                         } else {
-                            result.apiMessage ?: "Não foi possível atualizar a curtida."
+                            result.apiMessage?.takeIf { it.isNotBlank() }
+                                ?: "Não foi possível atualizar a curtida (HTTP ${result.code})."
                         }
                         else -> "Não foi possível atualizar a curtida."
                     }

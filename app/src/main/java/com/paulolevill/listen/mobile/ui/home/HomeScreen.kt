@@ -101,6 +101,9 @@ import com.paulolevill.listen.mobile.data.remote.CatalogSearchStreamHttpExceptio
 import com.paulolevill.listen.mobile.data.remote.CatalogSearchUiState
 import com.paulolevill.listen.mobile.data.remote.dto.CatalogSearchOverviewResponse
 import com.paulolevill.listen.mobile.data.remote.reduceCatalogSearchStreamEvent
+import com.paulolevill.listen.mobile.data.search.RecentSearchEntry
+import com.paulolevill.listen.mobile.data.search.RecentSearchTracksStore
+import com.paulolevill.listen.mobile.data.search.SharedPreferencesRecentSearchKeyValueStore
 import com.paulolevill.listen.mobile.data.remote.HomeFeedRepository
 import com.paulolevill.listen.mobile.data.remote.dto.ArtistCardDto
 import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
@@ -245,8 +248,6 @@ fun HomeScreen(
     artworkTheme: AlbumArtworkTheme = DEFAULT_ALBUM_ARTWORK_THEME
 ) {
     var selectedCategory by remember { mutableStateOf("Tudo") }
-    val recentSearches = remember { mutableStateListOf<String>() }
-
     val catalogSearchRepository = remember { CatalogSearchRepository() }
     var searchQuery by remember { mutableStateOf("") }
     var searchState by remember { mutableStateOf<CatalogSearchUiState>(CatalogSearchUiState.Idle) }
@@ -284,6 +285,14 @@ fun HomeScreen(
     var isCreateExpanded by remember { mutableStateOf(false) }
     var isProfileDrawerOpen by remember { mutableStateOf(false) }
     val authUser = (authState as? AuthUiState.LoggedIn)?.user
+    val recentContext = LocalContext.current
+    val recentSearchTracksStore = remember(recentContext) {
+        RecentSearchTracksStore(SharedPreferencesRecentSearchKeyValueStore(recentContext))
+    }
+    val recentSearchOwnerKey = recentSearchTracksStore.ownerKey(authUser?.id)
+    var recentSearchEntries by remember(recentSearchOwnerKey) {
+        mutableStateOf(recentSearchTracksStore.loadItems(recentSearchOwnerKey))
+    }
 
     var authScreenVisible by remember { mutableStateOf(false) }
     var authMode by remember { mutableStateOf(AuthMode.Login) }
@@ -450,7 +459,7 @@ fun HomeScreen(
                             when (selectedNavigationItem) {
                                 "search" -> {
                                     SearchScreen(
-                                        recentSearches = recentSearches,
+                                        recentItems = recentSearchEntries,
                                         searchState = searchState,
                                         onPerformSearch = { q ->
                                             when (val result = catalogSearchRepository.searchOverview(q)) {
@@ -507,15 +516,25 @@ fun HomeScreen(
                                         },
                                         onSearchStateChange = { searchState = it },
                                         onBack = { onNavigationItemSelected("home") },
-                                        onSearchSubmitted = { search ->
-                                            recentSearches.remove(search)
-                                            recentSearches.add(0, search)
-                                            if (recentSearches.size > 20) recentSearches.removeAt(recentSearches.lastIndex)
+                                        onRemoveRecentItem = { entry ->
+                                            recentSearchEntries = recentSearchTracksStore.removeItem(recentSearchOwnerKey, entry)
                                         },
-                                        onRemoveRecentSearch = { search -> recentSearches.remove(search) },
-                                        onArtistClick = onArtistClick,
-                                        onCatalogAlbumClick = onCatalogAlbumClick,
-                                        onTrackClick = onCatalogTrackClick,
+                                        onClearRecentTracks = {
+                                            recentSearchTracksStore.clear(recentSearchOwnerKey)
+                                            recentSearchEntries = emptyList()
+                                        },
+                                        onArtistClick = { artist ->
+                                            recentSearchEntries = recentSearchTracksStore.addArtist(recentSearchOwnerKey, artist)
+                                            onArtistClick(artist)
+                                        },
+                                        onCatalogAlbumClick = { album ->
+                                            recentSearchEntries = recentSearchTracksStore.addAlbum(recentSearchOwnerKey, album)
+                                            onCatalogAlbumClick(album)
+                                        },
+                                        onTrackClick = { track ->
+                                            recentSearchEntries = recentSearchTracksStore.addTrack(recentSearchOwnerKey, track)
+                                            onCatalogTrackClick(track)
+                                        },
                                         query = searchQuery,
                                         onQueryChange = { searchQuery = it },
                                         lastSearchedQuery = lastSearchedQuery,

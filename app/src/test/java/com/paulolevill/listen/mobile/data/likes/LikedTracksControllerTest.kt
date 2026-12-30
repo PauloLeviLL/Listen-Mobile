@@ -15,7 +15,12 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.SerializationException
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import retrofit2.HttpException
+import retrofit2.Response
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -221,6 +226,45 @@ class LikedTracksControllerTest {
         assertEquals("Musica", sentTrack?.title)
         assertEquals("Artista", sentTrack?.artist)
         assertEquals(512, sentTrack?.artworkUrl?.length)
+    }
+
+    @Test
+    fun `toggleLike em HttpError 500 sem apiMessage expoe status HTTP e faz rollback`() = runTest {
+        val errorBody = "".toResponseBody("application/json".toMediaType())
+        val api = FakeHomeApi().apply {
+            toggleHandler = {
+                throw HttpException(Response.error<LikeToggleResponse>(500, errorBody))
+            }
+        }
+        val messages = mutableListOf<String>()
+        val controller = createController(api, onFeedback = messages::add)
+
+        controller.setAuthenticated("user-1")
+        advanceUntilIdle()
+
+        controller.toggleLike(ytTrack)
+        advanceUntilIdle()
+
+        assertFalse(controller.state.value.isLiked(ytTrack))
+        assertEquals(listOf("Não foi possível atualizar a curtida (HTTP 500)."), messages)
+    }
+
+    @Test
+    fun `toggleLike em InvalidResponse exibe mensagem especifica e faz rollback`() = runTest {
+        val api = FakeHomeApi().apply {
+            toggleHandler = { throw SerializationException("bad json") }
+        }
+        val messages = mutableListOf<String>()
+        val controller = createController(api, onFeedback = messages::add)
+
+        controller.setAuthenticated("user-1")
+        advanceUntilIdle()
+
+        controller.toggleLike(ytTrack)
+        advanceUntilIdle()
+
+        assertFalse(controller.state.value.isLiked(ytTrack))
+        assertEquals(listOf("Resposta inválida ao atualizar a curtida."), messages)
     }
 
     @Test
