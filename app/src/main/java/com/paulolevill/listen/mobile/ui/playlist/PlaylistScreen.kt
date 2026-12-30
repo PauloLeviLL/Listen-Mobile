@@ -40,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,7 +61,8 @@ import com.paulolevill.listen.mobile.data.playlist.Playlist
 import com.paulolevill.listen.mobile.data.playlist.PlaylistDetailUiState
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
 import com.paulolevill.listen.mobile.ui.components.LikeHeartButton
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
+import com.paulolevill.listen.mobile.ui.components.rememberSizedImageRequest
 
 private val PlaylistBackground = Color(0xFF141414)
 private val PlaylistTopBarSurface = Color(0xFF141416)
@@ -137,6 +139,9 @@ fun PlaylistScreen(
     }
 
     val scrollState = rememberScrollState()
+    val showCollapsedTitle by remember {
+        derivedStateOf { scrollState.value > 110 }
+    }
 
     val selectedCover = playlistCoverOptions.firstOrNull {
         it.id == playlist.coverId
@@ -181,7 +186,7 @@ fun PlaylistScreen(
                 }
 
                 Text(
-                    text = if (scrollState.value > 110) playlist.name else "",
+                    text = if (showCollapsedTitle) playlist.name else "",
                     color = Color.White,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -330,27 +335,17 @@ fun PlaylistScreen(
                             val fallbackIcon = if (isReadOnly) Icons.Default.MusicNote else Icons.Default.Edit
                             val fallbackDesc = if (isReadOnly) "Sem capa" else "Alterar capa"
                             if (headerCoverUrl != null) {
-                                SubcomposeAsyncImage(
+                                Icon(
+                                    imageVector = fallbackIcon,
+                                    contentDescription = fallbackDesc,
+                                    tint = Color.White.copy(alpha = 0.88f),
+                                    modifier = Modifier.size(38.dp)
+                                )
+                                AsyncImage(
                                     model = headerCoverUrl,
                                     contentDescription = "Capa da playlist ${playlist.name}",
                                     modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop,
-                                    loading = {
-                                        Icon(
-                                            imageVector = fallbackIcon,
-                                            contentDescription = fallbackDesc,
-                                            tint = Color.White.copy(alpha = 0.88f),
-                                            modifier = Modifier.size(38.dp)
-                                        )
-                                    },
-                                    error = {
-                                        Icon(
-                                            imageVector = fallbackIcon,
-                                            contentDescription = fallbackDesc,
-                                            tint = Color.White.copy(alpha = 0.88f),
-                                            modifier = Modifier.size(38.dp)
-                                        )
-                                    }
+                                    contentScale = ContentScale.Crop
                                 )
                             } else {
                                 Icon(
@@ -875,17 +870,14 @@ private fun PlaylistTrackRow(
                 .background(Color(0xFF2D2D30)),
             contentAlignment = Alignment.Center
         ) {
+            PlaylistTrackIcon()
             if (artworkModel != null) {
-                SubcomposeAsyncImage(
-                    model = artworkModel,
+                AsyncImage(
+                    model = rememberSizedImageRequest(artworkModel, 40.dp),
                     contentDescription = "Capa de ${track.title}",
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                    loading = { PlaylistTrackIcon() },
-                    error = { PlaylistTrackIcon() }
+                    contentScale = ContentScale.Crop
                 )
-            } else {
-                PlaylistTrackIcon()
             }
         }
 

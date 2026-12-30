@@ -1,22 +1,24 @@
 
 package com.paulolevill.listen.mobile.ui.home.components
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.paulolevill.listen.mobile.ui.components.stableAlbumKey
+import com.paulolevill.listen.mobile.ui.components.stableUniqueKeys
 
 @Composable
 fun RecommendedAlbumsSection(
@@ -38,20 +40,21 @@ fun RecommendedAlbumsSection(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        val albumKeys = remember(albums) { albums.stableUniqueKeys(::stableAlbumKey) }
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(end = 4.dp)
         ) {
-            albums.forEach { album ->
+            itemsIndexed(
+                items = albums,
+                key = { index, _ -> albumKeys[index] }
+            ) { _, album ->
                 RecommendedAlbumCard(
                     album = album,
                     onClick = onAlbumClick
                 )
             }
-
-            Spacer(modifier = Modifier.width(4.dp))
         }
     }
 }

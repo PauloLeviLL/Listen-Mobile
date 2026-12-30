@@ -24,7 +24,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
+import com.paulolevill.listen.mobile.ui.components.rememberSizedImageRequest
 
 internal fun recommendedTrackArtworkUrl(
     track: RecommendedTrackUi
@@ -65,17 +66,12 @@ fun RecommendedTrackCard(
         ) {
             when {
                 artworkModel != null -> {
-                    SubcomposeAsyncImage(
-                        model = artworkModel,
+                    RecommendedCoverFallback()
+                    AsyncImage(
+                        model = rememberSizedImageRequest(artworkModel, 48.dp),
                         contentDescription = "Capa de $title",
                         modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                        loading = {
-                            RecommendedCoverFallback()
-                        },
-                        error = {
-                            RecommendedCoverFallback()
-                        }
+                        contentScale = ContentScale.Crop
                     )
                 }
 

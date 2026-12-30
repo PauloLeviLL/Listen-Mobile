@@ -388,7 +388,14 @@ fun PlayerScreen(
             YouTubePlaybackBridge.setQueueNavigation(null)
         }
     }
-    val sessionUiState by playbackSessionCoordinator.uiState.collectAsState()
+    val sessionUiStateState = playbackSessionCoordinator.uiState.collectAsState()
+    val sessionUiState = sessionUiStateState.value
+    val queuePositionMsProvider = remember(sessionUiStateState) {
+        { sessionUiStateState.value.positionMs }
+    }
+    val queueDurationMsProvider = remember(sessionUiStateState) {
+        { sessionUiStateState.value.durationMs }
+    }
 
     val themeTrackKey = sessionUiState.activeYouTubeTrack?.mediaId
         ?: sessionUiState.currentItem?.itemId
@@ -972,8 +979,8 @@ fun PlayerScreen(
         activeYouTubeTrack = sessionUiState.activeYouTubeTrack,
         activeQueueItem = sessionUiState.currentItem,
         isQueuePlaying = sessionUiState.isPlaying,
-        queuePositionMs = sessionUiState.positionMs,
-        queueDurationMs = sessionUiState.durationMs,
+        queuePositionMsProvider = queuePositionMsProvider,
+        queueDurationMsProvider = queueDurationMsProvider,
         likedTracksState = likedTracksState,
         onToggleLikeTrack = { track -> likedTracksController.toggleLike(track) },
         likedAlbumsState = likedAlbumsState,

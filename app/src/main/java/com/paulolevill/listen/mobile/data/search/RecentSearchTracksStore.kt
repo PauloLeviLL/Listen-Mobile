@@ -12,6 +12,7 @@ import kotlinx.serialization.json.Json
 import java.util.Locale
 
 internal const val MAX_RECENT_SEARCH_TRACKS = 20
+private const val LOCK_STRIPE_COUNT = 16
 private const val PREFS_NAME = "listen_recent_search_tracks"
 private const val LEGACY_KEY_PREFIX = "recent_tracks_"
 private const val ITEMS_KEY_PREFIX = "recent_items_"
@@ -117,11 +118,25 @@ class RecentSearchTracksStore(
 ) {
     private val legacyListSerializer = ListSerializer(YouTubeCatalogTrack.serializer())
     private val entryListSerializer = ListSerializer(RecentSearchEntry.serializer())
+    private val ownerLockStripes = Array(LOCK_STRIPE_COUNT) { Any() }
+
+    private inline fun <T> withOwnerLock(userKey: String, block: () -> T): T {
+        val normalizedOwner = ownerKey(userKey)
+        val stripeIndex = (normalizedOwner.hashCode() and Int.MAX_VALUE) % ownerLockStripes.size
+        return synchronized(ownerLockStripes[stripeIndex]) {
+            block()
+        }
+    }
 
     fun ownerKey(userId: String?): String =
         userId?.trim()?.takeIf { it.isNotEmpty() } ?: "guest"
 
-    fun loadItems(userKey: String): List<RecentSearchEntry> {
+    fun loadItems(userKey: String): List<RecentSearchEntry> =
+        withOwnerLock(userKey) {
+            loadItemsLocked(userKey)
+        }
+
+    private fun loadItemsLocked(userKey: String): List<RecentSearchEntry> {
         val rawItems = storage.getString(itemsStorageKey(userKey))
         if (rawItems != null) {
             return try {
@@ -150,14 +165,16 @@ class RecentSearchTracksStore(
         }
     }
 
-    fun addItem(userKey: String, entry: RecentSearchEntry): List<RecentSearchEntry> {
-        val key = entry.canonicalKey() ?: return loadItems(userKey)
-        val updated = (listOf(entry) + loadItems(userKey).filterNot {
-            it.canonicalKey() == key
-        }).take(maxItems)
-        saveItems(userKey, updated)
-        return updated
-    }
+    fun addItem(userKey: String, entry: RecentSearchEntry): List<RecentSearchEntry> =
+        withOwnerLock(userKey) {
+            val current = loadItemsLocked(userKey)
+            val key = entry.canonicalKey() ?: return@withOwnerLock current
+            val updated = (listOf(entry) + current.filterNot {
+                it.canonicalKey() == key
+            }).take(maxItems)
+            saveItems(userKey, updated)
+            updated
+        }
 
     fun addTrack(userKey: String, track: YouTubeCatalogTrack): List<RecentSearchEntry> {
         val entry = RecentSearchEntry.fromTrack(track) ?: return loadItems(userKey)
@@ -174,12 +191,14 @@ class RecentSearchTracksStore(
         return addItem(userKey, entry)
     }
 
-    fun removeItem(userKey: String, entry: RecentSearchEntry): List<RecentSearchEntry> {
-        val key = entry.canonicalKey() ?: return loadItems(userKey)
-        val updated = loadItems(userKey).filterNot { it.canonicalKey() == key }
-        saveItems(userKey, updated)
-        return updated
-    }
+    fun removeItem(userKey: String, entry: RecentSearchEntry): List<RecentSearchEntry> =
+        withOwnerLock(userKey) {
+            val current = loadItemsLocked(userKey)
+            val key = entry.canonicalKey() ?: return@withOwnerLock current
+            val updated = current.filterNot { it.canonicalKey() == key }
+            saveItems(userKey, updated)
+            updated
+        }
 
     fun load(userKey: String): List<YouTubeCatalogTrack> =
         loadItems(userKey).mapNotNull { it.track }
@@ -193,8 +212,10 @@ class RecentSearchTracksStore(
     }
 
     fun clear(userKey: String) {
-        storage.remove(itemsStorageKey(userKey))
-        storage.remove(legacyStorageKey(userKey))
+        withOwnerLock(userKey) {
+            storage.remove(itemsStorageKey(userKey))
+            storage.remove(legacyStorageKey(userKey))
+        }
     }
 
     private fun saveItems(userKey: String, entries: List<RecentSearchEntry>) {

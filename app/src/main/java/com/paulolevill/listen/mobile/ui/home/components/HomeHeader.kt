@@ -17,7 +17,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
+import com.paulolevill.listen.mobile.ui.components.rememberSizedImageRequest
 
 @Composable
 fun HomeHeader(
@@ -33,16 +34,13 @@ fun HomeHeader(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        if (avatarUrl.isNullOrBlank()) {
-            HomeHeaderFallback()
-        } else {
-            SubcomposeAsyncImage(
-                model = avatarUrl,
+        HomeHeaderFallback()
+        if (!avatarUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = rememberSizedImageRequest(avatarUrl, 32.dp),
                 contentDescription = "Perfil do usuário",
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                loading = { HomeHeaderFallback() },
-                error = { HomeHeaderFallback() }
+                contentScale = ContentScale.Crop
             )
         }
     }

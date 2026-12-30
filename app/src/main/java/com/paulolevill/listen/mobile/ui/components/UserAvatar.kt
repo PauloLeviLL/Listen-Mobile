@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
 import com.paulolevill.listen.mobile.data.remote.dto.UserProfileResponse
 
 /**
@@ -76,26 +76,16 @@ fun UserAvatar(
             )
         } else {
             val initials = initialsOf(user)
-
-            SubcomposeAsyncImage(
-                model = user.avatarUrl,
+            InitialsLabel(
+                initial = initials,
+                color = initialColor,
+                fontSize = initialFontSize
+            )
+            AsyncImage(
+                model = rememberSizedImageRequest(user.avatarUrl, size),
                 contentDescription = contentDescription,
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                loading = {
-                    InitialsLabel(
-                        initial = initials,
-                        color = initialColor,
-                        fontSize = initialFontSize
-                    )
-                },
-                error = {
-                    InitialsLabel(
-                        initial = initials,
-                        color = initialColor,
-                        fontSize = initialFontSize
-                    )
-                }
+                contentScale = ContentScale.Crop
             )
         }
     }

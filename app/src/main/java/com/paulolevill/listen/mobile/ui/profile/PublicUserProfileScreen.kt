@@ -53,7 +53,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
+import com.paulolevill.listen.mobile.ui.components.rememberSizedImageRequest
 import com.paulolevill.listen.mobile.data.likes.LikedTracksState
 import com.paulolevill.listen.mobile.data.playlist.Playlist
 import com.paulolevill.listen.mobile.data.remote.ApiClient
@@ -636,21 +637,14 @@ fun PublicUserProfileScreen(
                                 ) {
                                     val cover = pl.customCoverUrl?.trim()?.takeIf { it.isNotEmpty() }
                                         ?: pl.coverUrl?.trim()?.takeIf { it.isNotEmpty() }
+                                    Icon(Icons.Default.MusicNote, null, tint = PublicMuted)
                                     if (cover != null) {
-                                        SubcomposeAsyncImage(
-                                            model = cover,
+                                        AsyncImage(
+                                            model = rememberSizedImageRequest(cover, 58.dp),
                                             contentDescription = null,
                                             modifier = Modifier.fillMaxSize(),
-                                            contentScale = ContentScale.Crop,
-                                            loading = {
-                                                Icon(Icons.Default.MusicNote, null, tint = PublicMuted)
-                                            },
-                                            error = {
-                                                Icon(Icons.Default.MusicNote, null, tint = PublicMuted)
-                                            }
+                                            contentScale = ContentScale.Crop
                                         )
-                                    } else {
-                                        Icon(Icons.Default.MusicNote, null, tint = PublicMuted)
                                     }
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
@@ -730,17 +724,14 @@ private fun PublicLikedTrackRow(
             contentAlignment = Alignment.Center
         ) {
             val url = track.artworkUrl.trim().takeIf { it.isNotEmpty() }
+            Icon(Icons.Default.MusicNote, null, tint = PublicMuted)
             if (url != null) {
-                SubcomposeAsyncImage(
-                    model = url,
+                AsyncImage(
+                    model = rememberSizedImageRequest(url, 52.dp),
                     contentDescription = "Capa de ${track.title}",
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                    loading = { Icon(Icons.Default.MusicNote, null, tint = PublicMuted) },
-                    error = { Icon(Icons.Default.MusicNote, null, tint = PublicMuted) }
+                    contentScale = ContentScale.Crop
                 )
-            } else {
-                Icon(Icons.Default.MusicNote, null, tint = PublicMuted)
             }
         }
         Column(modifier = Modifier.weight(1f)) {
@@ -782,35 +773,18 @@ private fun PublicAvatar(
             .background(ListenSurfaceHigh),
         contentAlignment = Alignment.Center
     ) {
+        Text(
+            text = name.firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+            color = PublicText,
+            fontSize = (sizeDp / 3).sp,
+            fontWeight = FontWeight.Bold
+        )
         if (cleanUrl != null) {
-            SubcomposeAsyncImage(
-                model = cleanUrl,
+            AsyncImage(
+                model = rememberSizedImageRequest(cleanUrl, sizeDp.dp),
                 contentDescription = "Foto de $name",
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                loading = {
-                    Text(
-                        text = name.firstOrNull()?.uppercaseChar()?.toString() ?: "?",
-                        color = PublicText,
-                        fontSize = (sizeDp / 3).sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                error = {
-                    Text(
-                        text = name.firstOrNull()?.uppercaseChar()?.toString() ?: "?",
-                        color = PublicText,
-                        fontSize = (sizeDp / 3).sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            )
-        } else {
-            Text(
-                text = name.firstOrNull()?.uppercaseChar()?.toString() ?: "?",
-                color = PublicText,
-                fontSize = (sizeDp / 3).sp,
-                fontWeight = FontWeight.Bold
+                contentScale = ContentScale.Crop
             )
         }
     }

@@ -3,7 +3,7 @@ package com.paulolevill.listen.mobile.ui.home
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
@@ -12,9 +12,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,11 +64,12 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -81,7 +83,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.ContentScale
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
+import com.paulolevill.listen.mobile.ui.components.rememberSizedImageRequest
+import com.paulolevill.listen.mobile.ui.components.stableAlbumKey
+import com.paulolevill.listen.mobile.ui.components.stableUniqueKeys
 import androidx.media3.common.util.UnstableApi
 import com.paulolevill.listen.mobile.data.auth.AuthEvent
 import com.paulolevill.listen.mobile.data.auth.AuthSession
@@ -151,7 +156,9 @@ import com.paulolevill.listen.mobile.ui.theme.ListenOnSurface
 import com.paulolevill.listen.mobile.ui.theme.ListenOnSurfaceVariant
 import com.paulolevill.listen.mobile.ui.theme.ListenSurfaceHigh
 import com.paulolevill.listen.mobile.ui.theme.ListenSurfaceLow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val HomeCategories = listOf(
     "Tudo",
@@ -245,6 +252,8 @@ fun HomeScreen(
     isQueuePlaying: Boolean = false,
     queuePositionMs: Long? = null,
     queueDurationMs: Long? = null,
+    queuePositionMsProvider: () -> Long? = { queuePositionMs },
+    queueDurationMsProvider: () -> Long? = { queueDurationMs },
     likedTracksState: LikedTracksState = LikedTracksState(),
     onToggleLikeTrack: (YouTubeCatalogTrack) -> Unit = {},
     likedAlbumsState: LikedAlbumsState = LikedAlbumsState(),
@@ -295,8 +304,17 @@ fun HomeScreen(
         RecentSearchTracksStore(SharedPreferencesRecentSearchKeyValueStore(recentContext))
     }
     val recentSearchOwnerKey = recentSearchTracksStore.ownerKey(authUser?.id)
+    val latestRecentSearchOwnerKey = rememberUpdatedState(recentSearchOwnerKey)
     var recentSearchEntries by remember(recentSearchOwnerKey) {
-        mutableStateOf(recentSearchTracksStore.loadItems(recentSearchOwnerKey))
+        mutableStateOf<List<RecentSearchEntry>>(emptyList())
+    }
+    LaunchedEffect(recentSearchTracksStore, recentSearchOwnerKey) {
+        val loaded = withContext(Dispatchers.IO) {
+            recentSearchTracksStore.loadItems(recentSearchOwnerKey)
+        }
+        if (latestRecentSearchOwnerKey.value == recentSearchOwnerKey) {
+            recentSearchEntries = loaded
+        }
     }
 
     var authScreenVisible by remember { mutableStateOf(false) }
@@ -328,12 +346,6 @@ fun HomeScreen(
     BackHandler(enabled = selectedArtist != null && selectedAlbum == null) { onArtistBack() }
     BackHandler(enabled = selectedAlbum != null) { onCatalogAlbumBack() }
 
-    val blurRadius by animateDpAsState(
-        targetValue = if (isCreateExpanded) 3.dp else 0.dp,
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.9f, stiffness = 300f),
-        label = "createBackgroundBlur"
-    )
-
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -364,11 +376,10 @@ fun HomeScreen(
             Layout(
                 modifier = Modifier.fillMaxSize(),
                 content = {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .blur(blurRadius)
-                    ) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                         if (selectedAlbum != null) {
                             AlbumScreen(
                                 album = selectedAlbum,
@@ -524,22 +535,61 @@ fun HomeScreen(
                                         onSearchStateChange = { searchState = it },
                                         onBack = { onNavigationItemSelected("home") },
                                         onRemoveRecentItem = { entry ->
-                                            recentSearchEntries = recentSearchTracksStore.removeItem(recentSearchOwnerKey, entry)
+                                            val ownerSnapshot = recentSearchOwnerKey
+                                            homeCoroutineScope.launch {
+                                                val updated = withContext(Dispatchers.IO) {
+                                                    recentSearchTracksStore.removeItem(ownerSnapshot, entry)
+                                                }
+                                                if (latestRecentSearchOwnerKey.value == ownerSnapshot) {
+                                                    recentSearchEntries = updated
+                                                }
+                                            }
                                         },
                                         onClearRecentTracks = {
-                                            recentSearchTracksStore.clear(recentSearchOwnerKey)
-                                            recentSearchEntries = emptyList()
+                                            val ownerSnapshot = recentSearchOwnerKey
+                                            homeCoroutineScope.launch {
+                                                withContext(Dispatchers.IO) {
+                                                    recentSearchTracksStore.clear(ownerSnapshot)
+                                                }
+                                                if (latestRecentSearchOwnerKey.value == ownerSnapshot) {
+                                                    recentSearchEntries = emptyList()
+                                                }
+                                            }
                                         },
                                         onArtistClick = { artist ->
-                                            recentSearchEntries = recentSearchTracksStore.addArtist(recentSearchOwnerKey, artist)
+                                            val ownerSnapshot = recentSearchOwnerKey
+                                            homeCoroutineScope.launch {
+                                                val updated = withContext(Dispatchers.IO) {
+                                                    recentSearchTracksStore.addArtist(ownerSnapshot, artist)
+                                                }
+                                                if (latestRecentSearchOwnerKey.value == ownerSnapshot) {
+                                                    recentSearchEntries = updated
+                                                }
+                                            }
                                             onArtistClick(artist)
                                         },
                                         onCatalogAlbumClick = { album ->
-                                            recentSearchEntries = recentSearchTracksStore.addAlbum(recentSearchOwnerKey, album)
+                                            val ownerSnapshot = recentSearchOwnerKey
+                                            homeCoroutineScope.launch {
+                                                val updated = withContext(Dispatchers.IO) {
+                                                    recentSearchTracksStore.addAlbum(ownerSnapshot, album)
+                                                }
+                                                if (latestRecentSearchOwnerKey.value == ownerSnapshot) {
+                                                    recentSearchEntries = updated
+                                                }
+                                            }
                                             onCatalogAlbumClick(album)
                                         },
                                         onTrackClick = { track ->
-                                            recentSearchEntries = recentSearchTracksStore.addTrack(recentSearchOwnerKey, track)
+                                            val ownerSnapshot = recentSearchOwnerKey
+                                            homeCoroutineScope.launch {
+                                                val updated = withContext(Dispatchers.IO) {
+                                                    recentSearchTracksStore.addTrack(ownerSnapshot, track)
+                                                }
+                                                if (latestRecentSearchOwnerKey.value == ownerSnapshot) {
+                                                    recentSearchEntries = updated
+                                                }
+                                            }
                                             onCatalogTrackClick(track)
                                         },
                                         query = searchQuery,
@@ -583,6 +633,9 @@ fun HomeScreen(
                                 }
 
                                 else -> {
+                                    val likedRecommendedTracks = remember(likedTracksState.likedTracks) {
+                                        likedTracksState.likedTracks.toRecommendedTracksUi()
+                                    }
                                     HomeFeedContent(
                                         selectedCategory = selectedCategory,
                                         userAvatarUrl = authUser?.avatarUrl,
@@ -604,7 +657,7 @@ fun HomeScreen(
                                         historyState = homeFeedState.historyState,
                                         recommendations = homeFeedState.recommendations,
                                         trendingTracks = homeFeedState.trending,
-                                        likedTracks = likedTracksState.likedTracks.toRecommendedTracksUi(),
+                                        likedTracks = likedRecommendedTracks,
                                         historyTracks = homeFeedState.history,
                                         likedIds = likedTracksState.likedKeys,
                                         fallbackTracks = tracks,
@@ -622,6 +675,13 @@ fun HomeScreen(
                                 }
                             }
                         }
+                        }
+
+                        CreatePanelScrim(
+                            visible = isCreateExpanded,
+                            reduceMotion = reduceMotion,
+                            onDismiss = { isCreateExpanded = false }
+                        )
                     }
 
                     // Conjunto inferior: MiniPlayer / painel Criar + Tabbar.
@@ -721,8 +781,10 @@ fun HomeScreen(
                                             onToggleLike = {
                                                 onToggleLikeTrack(activeQueueItem.track.toCatalogTrack())
                                             },
-                                            positionMs = queuePositionMs,
-                                            durationMs = queueDurationMs ?: activeQueueItem.durationMs,
+                                            positionMsProvider = queuePositionMsProvider,
+                                            durationMsProvider = remember(queueDurationMsProvider, activeQueueItem.durationMs) {
+                                                { queueDurationMsProvider() ?: activeQueueItem.durationMs }
+                                            },
                                             artworkTheme = artworkTheme
                                         )
                                     }
@@ -732,8 +794,10 @@ fun HomeScreen(
                                             artist = activeQueueItem.artist,
                                             artworkUri = activeQueueItem.artworkUri,
                                             isPlaying = isQueuePlaying,
-                                            positionMs = queuePositionMs,
-                                            durationMs = queueDurationMs ?: activeQueueItem.durationMs,
+                                            positionMsProvider = queuePositionMsProvider,
+                                            durationMsProvider = remember(queueDurationMsProvider, activeQueueItem.durationMs) {
+                                                { queueDurationMsProvider() ?: activeQueueItem.durationMs }
+                                            },
                                             onPlayPause = onPlayPause,
                                             onClick = onMiniPlayerClick,
                                             onSkipPrevious = onSkipPrevious,
@@ -756,8 +820,10 @@ fun HomeScreen(
                                             onToggleLike = {
                                                 onToggleLikeTrack(activeYouTubeTrack.toCatalogTrack())
                                             },
-                                            positionMs = queuePositionMs,
-                                            durationMs = queueDurationMs ?: activeYouTubeTrack.durationMs,
+                                            positionMsProvider = queuePositionMsProvider,
+                                            durationMsProvider = remember(queueDurationMsProvider, activeYouTubeTrack.durationMs) {
+                                                { queueDurationMsProvider() ?: activeYouTubeTrack.durationMs }
+                                            },
                                             artworkTheme = artworkTheme
                                         )
                                     }
@@ -979,6 +1045,10 @@ private fun HomeFeedContent(
             ) {
                 Spacer(modifier = Modifier.height(14.dp))
 
+                val recommendationShelvesTracks = remember(recommendations) {
+                    recommendations?.shelves?.map { it.tracks.toRecommendedTracksUi() }.orEmpty()
+                }
+
                 when (selectedFilter) {
                     HomeFeedFilter.RECOMMENDED -> {
                         when (recommendationsState) {
@@ -989,8 +1059,8 @@ private fun HomeFeedContent(
                                 if (recommendations == null) {
                                     HomeTrendingEmpty()
                                 } else {
-                                    recommendations.shelves.forEach { shelf ->
-                                        val shelfTracks = shelf.tracks.toRecommendedTracksUi()
+                                    recommendations.shelves.forEachIndexed { index, shelf ->
+                                        val shelfTracks = recommendationShelvesTracks.getOrNull(index).orEmpty()
                                         if (shelfTracks.isNotEmpty()) {
                                             HomeTrackColumnsSection(
                                                 title = shelf.title,
@@ -1130,8 +1200,8 @@ private fun HomeFeedContent(
                     HomeFeedFilter.ALL -> {
                         if (recommendations != null) {
                             var renderedShelf = false
-                            recommendations.shelves.forEach { shelf ->
-                                val shelfTracks = shelf.tracks.toRecommendedTracksUi()
+                            recommendations.shelves.forEachIndexed { index, shelf ->
+                                val shelfTracks = recommendationShelvesTracks.getOrNull(index).orEmpty()
                                 if (shelfTracks.isNotEmpty()) {
                                     HomeTrackColumnsSection(
                                         title = if (!renderedShelf) "Mixes de músicas" else shelf.title,
@@ -1317,21 +1387,14 @@ private fun HomeCompactTrackRow(
                 .background(ListenSurfaceLow),
             contentAlignment = Alignment.Center
         ) {
+            TrackArtworkFallback(track.title)
             if (artworkUrl != null) {
-                SubcomposeAsyncImage(
-                    model = artworkUrl,
+                AsyncImage(
+                    model = rememberSizedImageRequest(artworkUrl, 52.dp),
                     contentDescription = "Capa de ${track.title}",
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                    loading = {
-                        TrackArtworkFallback(track.title)
-                    },
-                    error = {
-                        TrackArtworkFallback(track.title)
-                    }
+                    contentScale = ContentScale.Crop
                 )
-            } else {
-                TrackArtworkFallback(track.title)
             }
         }
 
@@ -1623,13 +1686,16 @@ private fun HomeLikedAlbumsSection(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        val albumKeys = remember(albums) { albums.stableUniqueKeys(::stableAlbumKey) }
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(end = 4.dp)
         ) {
-            albums.forEach { album ->
+            itemsIndexed(
+                items = albums,
+                key = { index, _ -> albumKeys[index] }
+            ) { _, album ->
                 Box(modifier = Modifier.width(148.dp)) {
                     com.paulolevill.listen.mobile.ui.home.components.RecommendedAlbumCard(
                         album = album.toRecommendedAlbumUi(),
@@ -1647,8 +1713,41 @@ private fun HomeLikedAlbumsSection(
                     )
                 }
             }
-
-            Spacer(modifier = Modifier.width(4.dp))
         }
     }
+}
+
+@Composable
+private fun CreatePanelScrim(
+    visible: Boolean,
+    reduceMotion: Boolean,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val alphaState = animateFloatAsState(
+        targetValue = if (visible) 0.5f else 0f,
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.9f, stiffness = 300f),
+        label = "createBackgroundScrim"
+    )
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .drawBehind {
+                val currentAlpha = alphaState.value
+                if (currentAlpha > 0f) {
+                    drawRect(color = Color.Black, alpha = currentAlpha)
+                }
+            }
+            .then(
+                if (visible) {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss
+                    )
+                } else {
+                    Modifier
+                }
+            )
+    )
 }

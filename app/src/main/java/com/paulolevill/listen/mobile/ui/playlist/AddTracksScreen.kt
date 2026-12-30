@@ -56,7 +56,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
+import com.paulolevill.listen.mobile.ui.components.rememberSizedImageRequest
 import com.paulolevill.listen.mobile.data.likes.likeKey
 import com.paulolevill.listen.mobile.data.remote.ApiResult
 import com.paulolevill.listen.mobile.data.remote.CatalogHomeRepository
@@ -686,17 +687,14 @@ private fun AddTrackResultRow(
                 .background(AddTracksSurfaceHigh),
             contentAlignment = Alignment.Center
         ) {
+            AddTrackFallbackIcon()
             if (artworkUrl != null) {
-                SubcomposeAsyncImage(
-                    model = artworkUrl,
+                AsyncImage(
+                    model = rememberSizedImageRequest(artworkUrl, 52.dp),
                     contentDescription = "Capa de ${track.title}",
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                    loading = { AddTrackFallbackIcon() },
-                    error = { AddTrackFallbackIcon() }
+                    contentScale = ContentScale.Crop
                 )
-            } else {
-                AddTrackFallbackIcon()
             }
         }
 

@@ -24,7 +24,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
+import com.paulolevill.listen.mobile.ui.components.rememberSizedImageRequest
 
 data class RecommendedAlbumUi(
     val id: String,
@@ -63,8 +64,8 @@ fun RecommendedAlbumCard(
         ) {
             val artworkModel = album.artworkUrl.trim().takeIf { it.isNotEmpty() }
             if (artworkModel != null) {
-                SubcomposeAsyncImage(
-                    model = artworkModel,
+                AsyncImage(
+                    model = rememberSizedImageRequest(artworkModel, 148.dp),
                     contentDescription = "Capa do álbum ${album.title}",
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop

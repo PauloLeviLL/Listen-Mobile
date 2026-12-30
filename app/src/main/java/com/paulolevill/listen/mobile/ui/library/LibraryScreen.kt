@@ -58,7 +58,7 @@ import androidx.compose.ui.unit.sp
 import com.paulolevill.listen.mobile.data.playlist.Playlist
 import com.paulolevill.listen.mobile.data.playlist.PlaylistListUiState
 import com.paulolevill.listen.mobile.ui.home.components.CategoryFilters
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
 
 private val LibraryBackground = Color(0xFF09090B)
 private val LibrarySurface = Color(0xFF141416)
@@ -627,17 +627,14 @@ private fun PlaylistCoverBox(
             .background(brush),
         contentAlignment = Alignment.Center
     ) {
+        LibraryCoverIcon(iconSize)
         if (resolvedCoverUrl != null) {
-            SubcomposeAsyncImage(
+            AsyncImage(
                 model = resolvedCoverUrl,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                loading = { LibraryCoverIcon(iconSize) },
-                error = { LibraryCoverIcon(iconSize) }
+                contentScale = ContentScale.Crop
             )
-        } else {
-            LibraryCoverIcon(iconSize)
         }
     }
 }

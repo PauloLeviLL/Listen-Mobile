@@ -3,11 +3,18 @@ package com.paulolevill.listen.mobile.data.search
 import com.paulolevill.listen.mobile.data.remote.dto.ArtistCardDto
 import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class RecentSearchTracksStoreTest {
 
@@ -173,6 +180,22 @@ class RecentSearchTracksStoreTest {
         assertEquals(listOf("g1"), store.loadItems(guest).map { it.externalId })
     }
 
+    private class DelayedKeyValueStore(
+        private val readDelayMs: Long = 10L
+    ) : RecentSearchKeyValueStore {
+        val data = ConcurrentHashMap<String, String>()
+        override fun getString(key: String): String? {
+            if (readDelayMs > 0L) Thread.sleep(readDelayMs)
+            return data[key]
+        }
+        override fun putString(key: String, value: String) {
+            data[key] = value
+        }
+        override fun remove(key: String) {
+            data.remove(key)
+        }
+    }
+
     @Test
     fun rejectsEntriesWithBlankIdentifiers() {
         val store = RecentSearchTracksStore(FakeKeyValueStore())
@@ -182,5 +205,141 @@ class RecentSearchTracksStoreTest {
         store.addAlbum("user-1", album(id = "", sourceAlbumId = "  "))
 
         assertTrue(store.loadItems("user-1").isEmpty())
+    }
+
+    @Test
+    fun concurrentInsertsOfDifferentItemsPreserveBothPersisted() = runBlocking {
+        val backing = DelayedKeyValueStore(readDelayMs = 20L)
+        val store = RecentSearchTracksStore(backing)
+        val start = CountDownLatch(1)
+
+        val jobs = listOf("t-1", "t-2").map { id ->
+            async(Dispatchers.IO) {
+                start.await(2, TimeUnit.SECONDS)
+                store.addTrack("user-1", track(externalId = id, title = "Track $id"))
+            }
+        }
+        start.countDown()
+        jobs.awaitAll()
+
+        val persisted = RecentSearchTracksStore(backing).loadItems("user-1").map { it.externalId }.toSet()
+        assertEquals(setOf("t-1", "t-2"), persisted)
+    }
+
+    @Test
+    fun concurrentInsertsOfDuplicateItemsKeepSinglePersistedEntry() = runBlocking {
+        val backing = DelayedKeyValueStore(readDelayMs = 15L)
+        val store = RecentSearchTracksStore(backing)
+        val start = CountDownLatch(1)
+
+        val jobs = (1..6).map { idx ->
+            async(Dispatchers.IO) {
+                start.await(2, TimeUnit.SECONDS)
+                store.addTrack("user-1", track(externalId = "dup-1", title = "Dup $idx"))
+            }
+        }
+        start.countDown()
+        jobs.awaitAll()
+
+        val persisted = RecentSearchTracksStore(backing).loadItems("user-1")
+        assertEquals(1, persisted.size)
+        assertEquals("dup-1", persisted.first().externalId)
+    }
+
+    @Test
+    fun concurrentRemoveAndInsertProduceConsistentPersistedState() = runBlocking {
+        val backing = DelayedKeyValueStore(readDelayMs = 10L)
+        val store = RecentSearchTracksStore(backing)
+        val initial = RecentSearchEntry.fromTrack(track(externalId = "keep-or-remove", title = "Initial"))!!
+        store.addItem("user-1", initial)
+
+        val start = CountDownLatch(1)
+        val insertJob = async(Dispatchers.IO) {
+            start.await(2, TimeUnit.SECONDS)
+            store.addTrack("user-1", track(externalId = "new-item", title = "New"))
+        }
+        val removeJob = async(Dispatchers.IO) {
+            start.await(2, TimeUnit.SECONDS)
+            store.removeItem("user-1", initial)
+        }
+        start.countDown()
+        insertJob.await()
+        removeJob.await()
+
+        val persistedIds = RecentSearchTracksStore(backing).loadItems("user-1").map { it.externalId }
+        assertTrue(persistedIds.contains("new-item"))
+        assertTrue(!persistedIds.contains("keep-or-remove"))
+    }
+
+    @Test
+    fun concurrentClearAndInsertLeaveConsistentPersistedState() = runBlocking {
+        val backing = DelayedKeyValueStore(readDelayMs = 10L)
+        val store = RecentSearchTracksStore(backing)
+        store.addTrack("user-1", track(externalId = "old-1", title = "Old"))
+
+        val start = CountDownLatch(1)
+        val clearJob = async(Dispatchers.IO) {
+            start.await(2, TimeUnit.SECONDS)
+            store.clear("user-1")
+        }
+        val insertJob = async(Dispatchers.IO) {
+            start.await(2, TimeUnit.SECONDS)
+            store.addTrack("user-1", track(externalId = "fresh-1", title = "Fresh"))
+        }
+        start.countDown()
+        clearJob.await()
+        insertJob.await()
+
+        val persistedIds = RecentSearchTracksStore(backing).loadItems("user-1").map { it.externalId }
+        assertTrue(persistedIds == emptyList<String>() || persistedIds == listOf("fresh-1"))
+    }
+
+    @Test
+    fun concurrentWritesAcrossTwoOwnersStayIsolated() = runBlocking {
+        val backing = DelayedKeyValueStore(readDelayMs = 5L)
+        val store = RecentSearchTracksStore(backing)
+        val start = CountDownLatch(1)
+
+        val ownerAJobs = (1..10).map { i ->
+            async(Dispatchers.IO) {
+                start.await(2, TimeUnit.SECONDS)
+                store.addTrack("owner-a", track(externalId = "a-$i", title = "A $i"))
+            }
+        }
+        val ownerBJobs = (1..10).map { i ->
+            async(Dispatchers.IO) {
+                start.await(2, TimeUnit.SECONDS)
+                store.addTrack("owner-b", track(externalId = "b-$i", title = "B $i"))
+            }
+        }
+        start.countDown()
+        (ownerAJobs + ownerBJobs).awaitAll()
+
+        val verifier = RecentSearchTracksStore(backing)
+        val persistedA = verifier.loadItems("owner-a").map { it.externalId }.toSet()
+        val persistedB = verifier.loadItems("owner-b").map { it.externalId }.toSet()
+
+        assertEquals((1..10).map { "a-$it" }.toSet(), persistedA)
+        assertEquals((1..10).map { "b-$it" }.toSet(), persistedB)
+    }
+
+    @Test
+    fun concurrentInsertsRespectMaxLimitAndKeepUniqueEntries() = runBlocking {
+        val backing = DelayedKeyValueStore(readDelayMs = 5L)
+        val store = RecentSearchTracksStore(backing)
+        val start = CountDownLatch(1)
+
+        val jobs = (1..30).map { i ->
+            async(Dispatchers.IO) {
+                start.await(2, TimeUnit.SECONDS)
+                store.addTrack("user-1", track(externalId = "t-$i", title = "Track $i"))
+            }
+        }
+        start.countDown()
+        jobs.awaitAll()
+
+        val persisted = RecentSearchTracksStore(backing).loadItems("user-1")
+        assertEquals(MAX_RECENT_SEARCH_TRACKS, persisted.size)
+        assertEquals(MAX_RECENT_SEARCH_TRACKS, persisted.mapNotNull { it.canonicalKey() }.toSet().size)
     }
 }

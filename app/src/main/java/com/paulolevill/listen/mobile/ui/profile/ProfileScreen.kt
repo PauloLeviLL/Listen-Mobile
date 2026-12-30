@@ -60,7 +60,7 @@ import com.paulolevill.listen.mobile.data.remote.dto.UserProfileResponse
 import com.paulolevill.listen.mobile.ui.components.UserAvatar
 import com.paulolevill.listen.mobile.ui.components.profileDisplayName
 import com.paulolevill.listen.mobile.ui.theme.ListenSurfaceHigh
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
 
 private val ProfileBackground = Color(0xFF0E0E0E)
 private val ProfileSurface = Color(0xFF141416)
@@ -617,17 +617,14 @@ private fun ProfileCoverBox(
             .background(solidColor),
         contentAlignment = Alignment.Center
     ) {
+        ProfileCoverIcon(iconSize)
         if (resolvedCoverUrl != null) {
-            SubcomposeAsyncImage(
+            AsyncImage(
                 model = resolvedCoverUrl,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                loading = { ProfileCoverIcon(iconSize) },
-                error = { ProfileCoverIcon(iconSize) }
+                contentScale = ContentScale.Crop
             )
-        } else {
-            ProfileCoverIcon(iconSize)
         }
     }
 }

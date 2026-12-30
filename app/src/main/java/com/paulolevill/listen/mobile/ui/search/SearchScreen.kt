@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -18,13 +19,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,7 +50,14 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
+import com.paulolevill.listen.mobile.ui.components.rememberSizedImageRequest
+import com.paulolevill.listen.mobile.ui.components.stableAlbumKey
+import com.paulolevill.listen.mobile.ui.components.stableArtistKey
+import com.paulolevill.listen.mobile.ui.components.stableRecentSearchKey
+import com.paulolevill.listen.mobile.ui.components.stableTrackKey
+import com.paulolevill.listen.mobile.ui.components.stableUniqueKeys
+import com.paulolevill.listen.mobile.ui.components.stableUserKey
 import com.paulolevill.listen.mobile.data.likes.LikedTracksState
 import com.paulolevill.listen.mobile.data.remote.ApiClient
 import com.paulolevill.listen.mobile.data.remote.ApiResult
@@ -316,17 +325,18 @@ fun SearchScreen(
         }
 
         // Conteúdo da busca alinhado ao estilo de lista densa da referência.
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 6.dp,
+                bottom = 24.dp
+            )
         ) {
-            Spacer(modifier = Modifier.height(6.dp))
-
             when {
                 normalizedQuery.isBlank() -> {
-                    RecentSearchesSection(
+                    recentSearchesItems(
                         items = recentItems,
                         likedTracksState = likedTracksState,
                         onToggleLike = onToggleLike,
@@ -339,49 +349,51 @@ fun SearchScreen(
                 }
 
                 normalizedQuery.length < 2 -> {
-                    Text(
-                        text = "Buscar",
-                        color = SearchMuted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { submitSearch() }
-                            .background(SearchSurface)
-                            .padding(
-                                horizontal = 14.dp,
-                                vertical = 14.dp
-                            ),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        SearchIcon(
-                            type = SearchIconType.Search,
-                            color = SearchMuted,
-                            modifier = Modifier.size(19.dp)
-                        )
-
+                    item(key = "short_query_prompt") {
                         Text(
-                            text = "Buscar por \"$normalizedQuery\"",
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(start = 12.dp),
-                            color = SearchText,
-                            fontSize = 14.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = "Buscar",
+                            color = SearchMuted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 4.dp)
                         )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { submitSearch() }
+                                .background(SearchSurface)
+                                .padding(
+                                    horizontal = 14.dp,
+                                    vertical = 14.dp
+                                ),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SearchIcon(
+                                type = SearchIconType.Search,
+                                color = SearchMuted,
+                                modifier = Modifier.size(19.dp)
+                            )
+
+                            Text(
+                                text = "Buscar por \"$normalizedQuery\"",
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(start = 12.dp),
+                                color = SearchText,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
 
                 else -> {
-                    SearchResultsSection(
+                    searchResultsItems(
                         query = normalizedQuery,
                         state = searchState,
                         userResults = userResults,
@@ -395,14 +407,11 @@ fun SearchScreen(
                     )
                 }
             }
-
-            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 }
 
-@Composable
-private fun SearchResultsSection(
+private fun LazyListScope.searchResultsItems(
     query: String,
     state: CatalogSearchUiState,
     userResults: List<PublicUserResponse>,
@@ -414,10 +423,10 @@ private fun SearchResultsSection(
     likedTracksState: LikedTracksState,
     onToggleLike: ((YouTubeCatalogTrack) -> Unit)?
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        when (state) {
-            CatalogSearchUiState.Idle,
-            CatalogSearchUiState.Loading -> {
+    when (state) {
+        CatalogSearchUiState.Idle,
+        CatalogSearchUiState.Loading -> {
+            item(key = "search_loading") {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -439,8 +448,10 @@ private fun SearchResultsSection(
                     }
                 }
             }
+        }
 
-            is CatalogSearchUiState.Error -> {
+        is CatalogSearchUiState.Error -> {
+            item(key = "search_error") {
                 SearchMessageCard(
                     title = "Não foi possível buscar agora",
                     body = state.message,
@@ -448,15 +459,23 @@ private fun SearchResultsSection(
                     onAction = onRetry
                 )
             }
+        }
 
-            CatalogSearchUiState.Empty -> {
-                if (userResults.isNotEmpty()) {
+        CatalogSearchUiState.Empty -> {
+            if (userResults.isNotEmpty()) {
+                val userKeys = userResults.stableUniqueKeys { stableUserKey(it, prefix = "empty_user") }
+                item(key = "empty_users_header") {
                     ResultSectionTitle("Usuários")
                     Spacer(modifier = Modifier.height(6.dp))
-                    userResults.forEach { user ->
-                        UserResultRow(user = user, onClick = { onUserClick(user.username) })
-                    }
-                } else {
+                }
+                itemsIndexed(
+                    items = userResults,
+                    key = { index, _ -> userKeys[index] }
+                ) { _, user ->
+                    UserResultRow(user = user, onClick = { onUserClick(user.username) })
+                }
+            } else {
+                item(key = "search_empty") {
                     SearchMessageCard(
                         title = "Nenhum resultado encontrado",
                         body = "Tente buscar por outro nome de música, artista, álbum ou usuário.",
@@ -465,57 +484,87 @@ private fun SearchResultsSection(
                     )
                 }
             }
+        }
 
-            is CatalogSearchUiState.Success -> {
-                val data = state.data
-                val hasAny = data.tracks.isNotEmpty() ||
-                        data.albums.isNotEmpty() ||
-                        data.artists.isNotEmpty() ||
-                        userResults.isNotEmpty()
-                if (!hasAny) {
+        is CatalogSearchUiState.Success -> {
+            val data = state.data
+            val hasAny = data.tracks.isNotEmpty() ||
+                data.albums.isNotEmpty() ||
+                data.artists.isNotEmpty() ||
+                userResults.isNotEmpty()
+            if (!hasAny) {
+                item(key = "search_success_empty") {
                     SearchMessageCard(
                         title = "Nenhum resultado encontrado",
                         body = "Tente buscar por outro nome de música, artista, álbum ou usuário.",
                         actionLabel = null,
                         onAction = null
                     )
-                } else {
-                    if (data.tracks.isNotEmpty()) {
-                        data.tracks.forEach { track ->
-                            TrackResultRow(
-                                track = track,
-                                isLiked = likedTracksState.isLiked(track),
-                                onToggleLike = onToggleLike?.let { callback -> { callback(track) } },
-                                onClick = { onTrackClick(track) }
-                            )
-                        }
+                }
+            } else {
+                if (data.tracks.isNotEmpty()) {
+                    val trackKeys = data.tracks.stableUniqueKeys(::stableTrackKey)
+                    itemsIndexed(
+                        items = data.tracks,
+                        key = { index, _ -> trackKeys[index] }
+                    ) { _, track ->
+                        TrackResultRow(
+                            track = track,
+                            isLiked = likedTracksState.isLiked(track),
+                            onToggleLike = onToggleLike?.let { callback -> { callback(track) } },
+                            onClick = { onTrackClick(track) }
+                        )
+                    }
+                    item(key = "tracks_spacer") {
                         Spacer(modifier = Modifier.height(14.dp))
                     }
+                }
 
-                    if (userResults.isNotEmpty()) {
+                if (userResults.isNotEmpty()) {
+                    val userKeys = userResults.stableUniqueKeys { stableUserKey(it, prefix = "user") }
+                    item(key = "users_header") {
                         ResultSectionTitle("Usuários")
                         Spacer(modifier = Modifier.height(6.dp))
-                        userResults.forEach { user ->
-                            UserResultRow(user = user, onClick = { onUserClick(user.username) })
-                        }
+                    }
+                    itemsIndexed(
+                        items = userResults,
+                        key = { index, _ -> userKeys[index] }
+                    ) { _, user ->
+                        UserResultRow(user = user, onClick = { onUserClick(user.username) })
+                    }
+                    item(key = "users_spacer") {
                         Spacer(modifier = Modifier.height(14.dp))
                     }
+                }
 
-                    if (data.albums.isNotEmpty()) {
+                if (data.albums.isNotEmpty()) {
+                    val albumKeys = data.albums.stableUniqueKeys(::stableAlbumKey)
+                    item(key = "albums_header") {
                         ResultSectionTitle("Álbuns")
                         Spacer(modifier = Modifier.height(6.dp))
-                        data.albums.forEach { album ->
-                            AlbumResultRow(album) { onCatalogAlbumClick(album) }
-                        }
+                    }
+                    itemsIndexed(
+                        items = data.albums,
+                        key = { index, _ -> albumKeys[index] }
+                    ) { _, album ->
+                        AlbumResultRow(album) { onCatalogAlbumClick(album) }
+                    }
+                    item(key = "albums_spacer") {
                         Spacer(modifier = Modifier.height(14.dp))
                     }
+                }
 
-                    if (data.artists.isNotEmpty()) {
+                if (data.artists.isNotEmpty()) {
+                    val artistKeys = data.artists.stableUniqueKeys(::stableArtistKey)
+                    item(key = "artists_header") {
                         ResultSectionTitle("Artistas")
                         Spacer(modifier = Modifier.height(6.dp))
-                        data.artists.forEach { artist ->
-                            ArtistResultRow(artist) { onArtistClick(artist) }
-                        }
+                    }
+                    itemsIndexed(
+                        items = data.artists,
+                        key = { index, _ -> artistKeys[index] }
+                    ) { _, artist ->
+                        ArtistResultRow(artist) { onArtistClick(artist) }
                     }
                 }
             }
@@ -775,17 +824,14 @@ private fun ResultArtwork(
         modifier = modifier.background(SearchSurfaceHigh),
         contentAlignment = Alignment.Center
     ) {
+        ResultArtworkFallback(label)
         if (artworkModel != null) {
-            SubcomposeAsyncImage(
+            AsyncImage(
                 model = artworkModel,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                loading = { ResultArtworkFallback(label) },
-                error = { ResultArtworkFallback(label) }
+                contentScale = ContentScale.Crop
             )
-        } else {
-            ResultArtworkFallback(label)
         }
     }
 }
@@ -868,8 +914,7 @@ private fun SearchMessageCard(
     }
 }
 
-@Composable
-private fun RecentSearchesSection(
+private fun LazyListScope.recentSearchesItems(
     items: List<RecentSearchEntry>,
     likedTracksState: LikedTracksState,
     onToggleLike: ((YouTubeCatalogTrack) -> Unit)?,
@@ -879,8 +924,8 @@ private fun RecentSearchesSection(
     onRemoveClick: (RecentSearchEntry) -> Unit,
     onClearAllClick: () -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        if (items.isEmpty()) {
+    if (items.isEmpty()) {
+        item(key = "recent_empty") {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -920,35 +965,41 @@ private fun RecentSearchesSection(
                     )
                 }
             }
-        } else {
-            items.forEach { entry ->
-                when (entry.type) {
-                    RecentSearchEntry.TYPE_TRACK -> entry.track?.let { track ->
-                        RecentSearchTrackRow(
-                            track = track,
-                            isLiked = likedTracksState.isLiked(track),
-                            onToggleLike = onToggleLike?.let { callback -> { callback(track) } },
-                            onClick = { onTrackClick(track) },
-                            onRemoveClick = { onRemoveClick(entry) }
-                        )
-                    }
-                    RecentSearchEntry.TYPE_ARTIST -> entry.artist?.let { artist ->
-                        RecentSearchArtistRow(
-                            artist = artist,
-                            onClick = { onArtistClick(artist) },
-                            onRemoveClick = { onRemoveClick(entry) }
-                        )
-                    }
-                    RecentSearchEntry.TYPE_ALBUM -> entry.album?.let { album ->
-                        RecentSearchAlbumRow(
-                            album = album,
-                            onClick = { onAlbumClick(album) },
-                            onRemoveClick = { onRemoveClick(entry) }
-                        )
-                    }
+        }
+    } else {
+        val recentKeys = items.stableUniqueKeys(::stableRecentSearchKey)
+        itemsIndexed(
+            items = items,
+            key = { index, _ -> recentKeys[index] }
+        ) { _, entry ->
+            when (entry.type) {
+                RecentSearchEntry.TYPE_TRACK -> entry.track?.let { track ->
+                    RecentSearchTrackRow(
+                        track = track,
+                        isLiked = likedTracksState.isLiked(track),
+                        onToggleLike = onToggleLike?.let { callback -> { callback(track) } },
+                        onClick = { onTrackClick(track) },
+                        onRemoveClick = { onRemoveClick(entry) }
+                    )
+                }
+                RecentSearchEntry.TYPE_ARTIST -> entry.artist?.let { artist ->
+                    RecentSearchArtistRow(
+                        artist = artist,
+                        onClick = { onArtistClick(artist) },
+                        onRemoveClick = { onRemoveClick(entry) }
+                    )
+                }
+                RecentSearchEntry.TYPE_ALBUM -> entry.album?.let { album ->
+                    RecentSearchAlbumRow(
+                        album = album,
+                        onClick = { onAlbumClick(album) },
+                        onRemoveClick = { onRemoveClick(entry) }
+                    )
                 }
             }
+        }
 
+        item(key = "recent_clear_all") {
             Spacer(modifier = Modifier.height(22.dp))
 
             Box(
@@ -995,17 +1046,14 @@ private fun RecentSearchArtistRow(
                 .background(SearchSurfaceHigh),
             contentAlignment = Alignment.Center
         ) {
+            ResultArtworkFallback(artist.name)
             if (artist.avatarUrl.isNotBlank()) {
-                SubcomposeAsyncImage(
-                    model = artist.avatarUrl,
+                AsyncImage(
+                    model = rememberSizedImageRequest(artist.avatarUrl, 52.dp),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                    loading = { ResultArtworkFallback(artist.name) },
-                    error = { ResultArtworkFallback(artist.name) }
+                    modifier = Modifier.fillMaxSize()
                 )
-            } else {
-                ResultArtworkFallback(artist.name)
             }
         }
 
@@ -1066,17 +1114,14 @@ private fun RecentSearchAlbumRow(
                 .background(SearchSurfaceHigh),
             contentAlignment = Alignment.Center
         ) {
+            ResultArtworkFallback(album.title)
             if (album.artworkUrl.isNotBlank()) {
-                SubcomposeAsyncImage(
-                    model = album.artworkUrl,
+                AsyncImage(
+                    model = rememberSizedImageRequest(album.artworkUrl, 52.dp),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                    loading = { ResultArtworkFallback(album.title) },
-                    error = { ResultArtworkFallback(album.title) }
+                    modifier = Modifier.fillMaxSize()
                 )
-            } else {
-                ResultArtworkFallback(album.title)
             }
         }
 
@@ -1144,13 +1189,12 @@ private fun RecentSearchTrackRow(
             contentAlignment = Alignment.Center
         ) {
             if (track.artworkUrl.isNotBlank()) {
-                SubcomposeAsyncImage(
-                    model = track.artworkUrl,
+                ResultArtworkFallback(track.title)
+                AsyncImage(
+                    model = rememberSizedImageRequest(track.artworkUrl, 52.dp),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                    loading = { ResultArtworkFallback(track.title) },
-                    error = { ResultArtworkFallback(track.title) }
+                    modifier = Modifier.fillMaxSize()
                 )
             } else {
                 SearchIcon(

@@ -93,7 +93,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
+import com.paulolevill.listen.mobile.ui.components.rememberSizedImageRequest
 import com.paulolevill.listen.mobile.data.likes.LikedTracksState
 import com.paulolevill.listen.mobile.data.likes.toCatalogTrack
 import com.paulolevill.listen.mobile.data.lyrics.LyricsUiState
@@ -714,17 +715,14 @@ private fun CoverMediaStage(
             .background(PlayerSurface),
         contentAlignment = Alignment.Center
     ) {
+        ArtworkFallback()
         if (artworkModel != null) {
-            SubcomposeAsyncImage(
-                model = artworkModel,
+            AsyncImage(
+                model = rememberSizedImageRequest(artworkModel, size),
                 contentDescription = "Capa de $title",
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                loading = { ArtworkFallback() },
-                error = { ArtworkFallback() }
+                contentScale = ContentScale.Crop
             )
-        } else {
-            ArtworkFallback()
         }
     }
 }

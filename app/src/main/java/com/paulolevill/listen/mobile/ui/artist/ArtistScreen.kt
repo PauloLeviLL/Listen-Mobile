@@ -47,7 +47,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
+import com.paulolevill.listen.mobile.ui.components.rememberSizedImageRequest
 import com.paulolevill.listen.mobile.data.likes.LikedTracksState
 import com.paulolevill.listen.mobile.data.remote.ArtistProfileUiState
 import com.paulolevill.listen.mobile.data.remote.CatalogArtistRepository
@@ -335,14 +336,15 @@ private fun ArtistBannerBackdrop(
         return
     }
 
-    SubcomposeAsyncImage(
-        model = bannerUrl,
-        contentDescription = "Banner de $artistName",
-        modifier = modifier,
-        contentScale = ContentScale.Crop,
-        loading = { ArtistBannerFallback(modifier = Modifier.fillMaxSize()) },
-        error = { ArtistBannerFallback(modifier = Modifier.fillMaxSize()) }
-    )
+    Box(modifier = modifier) {
+        ArtistBannerFallback(modifier = Modifier.fillMaxSize())
+        AsyncImage(
+            model = bannerUrl,
+            contentDescription = "Banner de $artistName",
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop
+        )
+    }
 }
 
 @Composable
@@ -372,13 +374,12 @@ private fun ArtistAvatarThumb(
             .border(1.5.dp, ListenOnSurface.copy(alpha = 0.22f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        SubcomposeAsyncImage(
-            model = avatarUrl,
+        ArtistAvatarFallback(artistName = artistName)
+        AsyncImage(
+            model = rememberSizedImageRequest(avatarUrl, 64.dp),
             contentDescription = "Foto de $artistName",
             modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
-            loading = { ArtistAvatarFallback(artistName = artistName) },
-            error = { ArtistAvatarFallback(artistName = artistName) }
+            contentScale = ContentScale.Crop
         )
     }
 }
@@ -526,13 +527,12 @@ private fun ArtistTrackRow(
                     fontWeight = FontWeight.Medium
                 )
             } else {
-                SubcomposeAsyncImage(
-                    model = trackImageUrl,
+                TrackIndexPlaceholder(index = index)
+                AsyncImage(
+                    model = rememberSizedImageRequest(trackImageUrl, 52.dp),
                     contentDescription = "Capa de ${track.title}",
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                    loading = { TrackIndexPlaceholder(index = index) },
-                    error = { TrackIndexPlaceholder(index = index) }
+                    contentScale = ContentScale.Crop
                 )
             }
         }
@@ -682,16 +682,13 @@ private fun ArtistAlbumCard(
                 .background(ListenSurfaceContainer),
             contentAlignment = Alignment.Center
         ) {
-            if (albumImageUrl == null) {
-                SquareInitialsFallback(label = album.title)
-            } else {
-                SubcomposeAsyncImage(
-                    model = albumImageUrl,
+            SquareInitialsFallback(label = album.title)
+            if (albumImageUrl != null) {
+                AsyncImage(
+                    model = rememberSizedImageRequest(albumImageUrl, 156.dp),
                     contentDescription = "Capa do álbum ${album.title}",
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                    loading = { SquareInitialsFallback(label = album.title) },
-                    error = { SquareInitialsFallback(label = album.title) }
+                    contentScale = ContentScale.Crop
                 )
             }
         }
@@ -770,16 +767,13 @@ private fun ArtistSingleCard(
                 .background(ListenSurfaceContainer),
             contentAlignment = Alignment.Center
         ) {
-            if (trackImageUrl == null) {
-                SquareInitialsFallback(label = track.title)
-            } else {
-                SubcomposeAsyncImage(
-                    model = trackImageUrl,
+            SquareInitialsFallback(label = track.title)
+            if (trackImageUrl != null) {
+                AsyncImage(
+                    model = rememberSizedImageRequest(trackImageUrl, 148.dp),
                     contentDescription = "Capa de ${track.title}",
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                    loading = { SquareInitialsFallback(label = track.title) },
-                    error = { SquareInitialsFallback(label = track.title) }
+                    contentScale = ContentScale.Crop
                 )
             }
         }
@@ -870,16 +864,13 @@ private fun RelatedArtistCard(
                 .background(ListenSurfaceContainer),
             contentAlignment = Alignment.Center
         ) {
-            if (artistImageUrl == null) {
-                SquareInitialsFallback(label = artist.name)
-            } else {
-                SubcomposeAsyncImage(
-                    model = artistImageUrl,
+            SquareInitialsFallback(label = artist.name)
+            if (artistImageUrl != null) {
+                AsyncImage(
+                    model = rememberSizedImageRequest(artistImageUrl, 126.dp),
                     contentDescription = "Foto de ${artist.name}",
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                    loading = { SquareInitialsFallback(label = artist.name) },
-                    error = { SquareInitialsFallback(label = artist.name) }
+                    contentScale = ContentScale.Crop
                 )
             }
         }

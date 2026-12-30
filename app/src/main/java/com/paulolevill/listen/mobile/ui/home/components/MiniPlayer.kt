@@ -34,7 +34,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.paulolevill.listen.mobile.R
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
+import com.paulolevill.listen.mobile.ui.components.rememberSizedImageRequest
 import com.paulolevill.listen.mobile.playback.PlaybackController
 import com.paulolevill.listen.mobile.playback.YouTubeEmbedTrack
 import com.paulolevill.listen.mobile.ui.components.LikeHeartButton
@@ -58,7 +59,9 @@ fun MiniPlayer(
         artist = controller.currentArtist.value,
         artwork = controller.currentArtworkUri.value,
         isPlaying = controller.isPlaying.value,
-        progress = if (duration > 0L) position.toFloat() / duration.toFloat() else 0f,
+        progressProvider = {
+            if (duration > 0L) position.toFloat() / duration.toFloat() else 0f
+        },
         onPlayPause = onPlayPause,
         onSkipPrevious = onSkipPrevious,
         onSkipNext = onSkipNext,
@@ -74,8 +77,10 @@ fun QueueMiniPlayer(
     artist: String?,
     artworkUri: String?,
     isPlaying: Boolean,
-    positionMs: Long?,
-    durationMs: Long?,
+    positionMs: Long? = null,
+    durationMs: Long? = null,
+    positionMsProvider: (() -> Long?)? = null,
+    durationMsProvider: (() -> Long?)? = null,
     onPlayPause: () -> Unit,
     onClick: () -> Unit,
     onSkipPrevious: () -> Unit = {},
@@ -85,17 +90,23 @@ fun QueueMiniPlayer(
     artworkTheme: AlbumArtworkTheme = DEFAULT_ALBUM_ARTWORK_THEME,
     modifier: Modifier = Modifier
 ) {
-    val progress = if (durationMs != null && durationMs > 0L && positionMs != null) {
-        positionMs.toFloat() / durationMs.toFloat()
-    } else {
-        0f
+    val progressProvider = remember(positionMsProvider, durationMsProvider, positionMs, durationMs) {
+        {
+            val resolvedPosition = positionMsProvider?.invoke() ?: positionMs
+            val resolvedDuration = durationMsProvider?.invoke() ?: durationMs
+            if (resolvedDuration != null && resolvedDuration > 0L && resolvedPosition != null) {
+                resolvedPosition.toFloat() / resolvedDuration.toFloat()
+            } else {
+                0f
+            }
+        }
     }
     MiniPlayerContent(
         title = title.orEmpty().ifBlank { "Faixa sem título" },
         artist = artist.orEmpty(),
         artwork = artworkUri,
         isPlaying = isPlaying,
-        progress = progress,
+        progressProvider = progressProvider,
         onPlayPause = onPlayPause,
         onSkipPrevious = onSkipPrevious,
         onSkipNext = onSkipNext,
@@ -113,7 +124,7 @@ private fun MiniPlayerContent(
     artist: String,
     artwork: String?,
     isPlaying: Boolean,
-    progress: Float,
+    progressProvider: () -> Float,
     onPlayPause: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
@@ -154,8 +165,8 @@ private fun MiniPlayerContent(
                 contentAlignment = Alignment.Center
             ) {
                 if (!artwork.isNullOrBlank()) {
-                    SubcomposeAsyncImage(
-                        model = artwork,
+                    AsyncImage(
+                        model = rememberSizedImageRequest(artwork, 38.dp),
                         contentDescription = "Capa de $title",
                         modifier = Modifier.size(38.dp),
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop
@@ -206,19 +217,28 @@ private fun MiniPlayerContent(
             )
         }
 
+        MiniPlayerProgressBar(progressProvider = progressProvider)
+    }
+}
+
+@Composable
+private fun MiniPlayerProgressBar(
+    progressProvider: () -> Float,
+    modifier: Modifier = Modifier
+) {
+    val progress = progressProvider().coerceIn(0f, 1f)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(2.dp)
+            .background(Color.White.copy(alpha = 0.22f))
+    ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxWidth(progress)
                 .height(2.dp)
-                .background(Color.White.copy(alpha = 0.22f))
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(progress.coerceIn(0f, 1f))
-                    .height(2.dp)
-                    .background(Color.White)
-            )
-        }
+                .background(Color.White)
+        )
     }
 }
 
@@ -234,21 +254,28 @@ fun YouTubeMiniPlayer(
     onToggleLike: (() -> Unit)? = null,
     positionMs: Long? = null,
     durationMs: Long? = null,
+    positionMsProvider: (() -> Long?)? = null,
+    durationMsProvider: (() -> Long?)? = null,
     artworkTheme: AlbumArtworkTheme = DEFAULT_ALBUM_ARTWORK_THEME,
     modifier: Modifier = Modifier
 ) {
-    val resolvedDuration = durationMs ?: track.durationMs
-    val progress = if (resolvedDuration != null && resolvedDuration > 0L && positionMs != null) {
-        positionMs.toFloat() / resolvedDuration.toFloat()
-    } else {
-        0f
+    val progressProvider = remember(positionMsProvider, durationMsProvider, positionMs, durationMs, track.durationMs) {
+        {
+            val resolvedPosition = positionMsProvider?.invoke() ?: positionMs
+            val resolvedDuration = (durationMsProvider?.invoke() ?: durationMs) ?: track.durationMs
+            if (resolvedDuration != null && resolvedDuration > 0L && resolvedPosition != null) {
+                resolvedPosition.toFloat() / resolvedDuration.toFloat()
+            } else {
+                0f
+            }
+        }
     }
     MiniPlayerContent(
         title = track.title.orEmpty().ifBlank { "Faixa sem título" },
         artist = track.artist.orEmpty().ifBlank { "YouTube" },
         artwork = track.artworkUrl,
         isPlaying = isPlaying,
-        progress = progress,
+        progressProvider = progressProvider,
         onPlayPause = onPlayPause,
         onSkipPrevious = onSkipPrevious,
         onSkipNext = onSkipNext,
