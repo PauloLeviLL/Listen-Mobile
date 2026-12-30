@@ -11,6 +11,12 @@ import com.paulolevill.listen.mobile.data.remote.dto.HealthResponse
 import com.paulolevill.listen.mobile.data.remote.dto.LoginRequest
 import com.paulolevill.listen.mobile.data.remote.dto.PlaylistCoverResponse
 import com.paulolevill.listen.mobile.data.remote.dto.PlaylistDetailResponse
+import com.paulolevill.listen.mobile.data.remote.dto.PublicProfilePlaylistPageResponse
+import com.paulolevill.listen.mobile.data.remote.dto.PublicProfileTrackPageResponse
+import com.paulolevill.listen.mobile.data.remote.dto.PublicUserResponse
+import com.paulolevill.listen.mobile.data.remote.dto.UserFollowStatusResponse
+import com.paulolevill.listen.mobile.data.remote.dto.UserListResponse
+import com.paulolevill.listen.mobile.data.remote.dto.UserSearchResponse
 import okhttp3.MultipartBody
 import com.paulolevill.listen.mobile.data.remote.dto.PlaylistSummaryResponse
 import com.paulolevill.listen.mobile.data.remote.dto.PlaylistTrackAddResponse
@@ -135,6 +141,24 @@ internal class FakeListenApi(
     ): PlaylistCoverResponse = unsupported()
 
     override suspend fun deletePlaylistCover(id: String): PlaylistCoverResponse = unsupported()
+
+    override suspend fun searchUsers(query: String, offset: Int, limit: Int): UserSearchResponse = unsupported()
+
+    override suspend fun getPublicUser(username: String): PublicUserResponse = unsupported()
+
+    override suspend fun getPublicUserLikes(username: String, offset: Int, limit: Int): PublicProfileTrackPageResponse = unsupported()
+
+    override suspend fun getPublicUserPlaylists(username: String, offset: Int, limit: Int): PublicProfilePlaylistPageResponse = unsupported()
+
+    override suspend fun getUserFollowers(username: String, offset: Int, limit: Int): UserListResponse = unsupported()
+
+    override suspend fun getUserFollowing(username: String, offset: Int, limit: Int): UserListResponse = unsupported()
+
+    override suspend fun getUserFollowStatus(username: String): UserFollowStatusResponse = unsupported()
+
+    override suspend fun followUser(username: String) = unsupported()
+
+    override suspend fun unfollowUser(username: String) = unsupported()
 
     override suspend fun addPlaylistTrack(
         id: String,

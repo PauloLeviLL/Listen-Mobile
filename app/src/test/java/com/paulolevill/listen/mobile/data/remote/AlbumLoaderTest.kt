@@ -188,6 +188,16 @@ class AlbumLoaderTest {
                 throw CancellationException("cancelled tracklist")
             }
 
+            override suspend fun searchUsers(query: String, offset: Int, limit: Int): com.paulolevill.listen.mobile.data.remote.dto.UserSearchResponse = throw CancellationException("cancelled tracklist")
+            override suspend fun getPublicUser(username: String): com.paulolevill.listen.mobile.data.remote.dto.PublicUserResponse = throw CancellationException("cancelled tracklist")
+            override suspend fun getPublicUserLikes(username: String, offset: Int, limit: Int): com.paulolevill.listen.mobile.data.remote.dto.PublicProfileTrackPageResponse = throw CancellationException("cancelled tracklist")
+            override suspend fun getPublicUserPlaylists(username: String, offset: Int, limit: Int): com.paulolevill.listen.mobile.data.remote.dto.PublicProfilePlaylistPageResponse = throw CancellationException("cancelled tracklist")
+            override suspend fun getUserFollowers(username: String, offset: Int, limit: Int): com.paulolevill.listen.mobile.data.remote.dto.UserListResponse = throw CancellationException("cancelled tracklist")
+            override suspend fun getUserFollowing(username: String, offset: Int, limit: Int): com.paulolevill.listen.mobile.data.remote.dto.UserListResponse = throw CancellationException("cancelled tracklist")
+            override suspend fun getUserFollowStatus(username: String): com.paulolevill.listen.mobile.data.remote.dto.UserFollowStatusResponse = throw CancellationException("cancelled tracklist")
+            override suspend fun followUser(username: String) = throw CancellationException("cancelled tracklist")
+            override suspend fun unfollowUser(username: String) = throw CancellationException("cancelled tracklist")
+
             override suspend fun addPlaylistTrack(id: String, track: com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack): com.paulolevill.listen.mobile.data.remote.dto.PlaylistTrackAddResponse {
                 throw CancellationException("cancelled tracklist")
             }

@@ -131,6 +131,7 @@ import com.paulolevill.listen.mobile.ui.playlist.CreatePlaylistScreen
 import com.paulolevill.listen.mobile.ui.playlist.PlaylistScreen
 import com.paulolevill.listen.mobile.ui.playlist.addTrackCandidateKey
 import com.paulolevill.listen.mobile.ui.profile.ProfileScreen
+import com.paulolevill.listen.mobile.ui.profile.PublicUserProfileScreen
 import com.paulolevill.listen.mobile.ui.search.SearchScreen
 import com.paulolevill.listen.mobile.ui.settings.SettingsScreen
 import com.paulolevill.listen.mobile.ui.theme.AlbumArtworkTheme
@@ -217,6 +218,9 @@ fun HomeScreen(
     selectedAlbum: RecommendedAlbumResponse? = null,
     onCatalogAlbumClick: (RecommendedAlbumResponse) -> Unit = {},
     onCatalogAlbumBack: () -> Unit = {},
+    selectedPublicUsername: String? = null,
+    onPublicUserClick: (String) -> Unit = {},
+    onPublicUserBack: () -> Unit = {},
     defaultVolume: Float = 1f,
     reduceMotion: Boolean = false,
     onDefaultVolumeChange: (Float) -> Unit = {},
@@ -301,6 +305,7 @@ fun HomeScreen(
     }
 
     BackHandler(enabled = isProfileDrawerOpen) { isProfileDrawerOpen = false }
+    BackHandler(enabled = selectedPublicUsername != null && selectedAlbum == null && selectedArtist == null) { onPublicUserBack() }
     BackHandler(enabled = selectedArtist != null && selectedAlbum == null) { onArtistBack() }
     BackHandler(enabled = selectedAlbum != null) { onCatalogAlbumBack() }
 
@@ -364,6 +369,20 @@ fun HomeScreen(
                                 onRelatedArtistClick = onRelatedArtistClick,
                                 likedTracksState = likedTracksState,
                                 onToggleLike = onToggleLikeTrack,
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else if (selectedPublicUsername != null) {
+                            PublicUserProfileScreen(
+                                username = selectedPublicUsername,
+                                currentUsername = authUser?.username,
+                                isAuthenticated = authUser != null,
+                                likedTracksState = likedTracksState,
+                                onToggleLike = onToggleLikeTrack,
+                                onTrackClick = onCatalogTrackClick,
+                                onPlaylistClick = onPlaylistClick,
+                                onUserClick = onPublicUserClick,
+                                onFeedback = { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() },
+                                onBack = onPublicUserBack,
                                 modifier = Modifier.weight(1f)
                             )
                         } else if (isSettingsOpen) {
@@ -447,6 +466,8 @@ fun HomeScreen(
                                         onLastSearchedQueryChange = { lastSearchedQuery = it },
                                         likedTracksState = likedTracksState,
                                         onToggleLike = onToggleLikeTrack,
+                                        currentUsername = authUser?.username,
+                                        onUserClick = onPublicUserClick,
                                         modifier = Modifier.weight(1f)
                                     )
                                 }

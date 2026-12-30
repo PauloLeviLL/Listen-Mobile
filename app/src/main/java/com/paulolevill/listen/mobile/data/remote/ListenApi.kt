@@ -15,12 +15,18 @@ import com.paulolevill.listen.mobile.data.remote.dto.PlaylistTrackAddResponse
 import com.paulolevill.listen.mobile.data.remote.dto.PlaybackResolveRequest
 import com.paulolevill.listen.mobile.data.remote.dto.PlaybackResolutionResponse
 import com.paulolevill.listen.mobile.data.remote.dto.PublicPlaylistPageResponse
+import com.paulolevill.listen.mobile.data.remote.dto.PublicProfilePlaylistPageResponse
+import com.paulolevill.listen.mobile.data.remote.dto.PublicProfileTrackPageResponse
+import com.paulolevill.listen.mobile.data.remote.dto.PublicUserResponse
 import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
 import com.paulolevill.listen.mobile.data.remote.dto.RegisterRequest
 import com.paulolevill.listen.mobile.data.remote.dto.ReorderPlaylistTracksRequest
 import com.paulolevill.listen.mobile.data.remote.dto.UpdatePlaylistRequest
 import com.paulolevill.listen.mobile.data.remote.dto.TrackLyricsResponse
+import com.paulolevill.listen.mobile.data.remote.dto.UserFollowStatusResponse
+import com.paulolevill.listen.mobile.data.remote.dto.UserListResponse
 import com.paulolevill.listen.mobile.data.remote.dto.UserProfileResponse
+import com.paulolevill.listen.mobile.data.remote.dto.UserSearchResponse
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
 import okhttp3.MultipartBody
 import retrofit2.http.Body
@@ -144,6 +150,61 @@ interface ListenApi {
         @Query("offset") offset: Int? = null,
         @Query("limit") limit: Int? = null
     ): PublicPlaylistPageResponse
+
+    @GET("api/users/search")
+    suspend fun searchUsers(
+        @Query("q") query: String,
+        @Query("offset") offset: Int = 0,
+        @Query("limit") limit: Int = 20
+    ): UserSearchResponse
+
+    @GET("api/users/{username}")
+    suspend fun getPublicUser(
+        @Path("username") username: String
+    ): PublicUserResponse
+
+    @GET("api/users/{username}/likes")
+    suspend fun getPublicUserLikes(
+        @Path("username") username: String,
+        @Query("offset") offset: Int = 0,
+        @Query("limit") limit: Int = 20
+    ): PublicProfileTrackPageResponse
+
+    @GET("api/users/{username}/playlists")
+    suspend fun getPublicUserPlaylists(
+        @Path("username") username: String,
+        @Query("offset") offset: Int = 0,
+        @Query("limit") limit: Int = 20
+    ): PublicProfilePlaylistPageResponse
+
+    @GET("api/users/{username}/followers")
+    suspend fun getUserFollowers(
+        @Path("username") username: String,
+        @Query("offset") offset: Int = 0,
+        @Query("limit") limit: Int = 20
+    ): UserListResponse
+
+    @GET("api/users/{username}/following")
+    suspend fun getUserFollowing(
+        @Path("username") username: String,
+        @Query("offset") offset: Int = 0,
+        @Query("limit") limit: Int = 20
+    ): UserListResponse
+
+    @GET("api/users/{username}/follow")
+    suspend fun getUserFollowStatus(
+        @Path("username") username: String
+    ): UserFollowStatusResponse
+
+    @POST("api/users/{username}/follow")
+    suspend fun followUser(
+        @Path("username") username: String
+    )
+
+    @DELETE("api/users/{username}/follow")
+    suspend fun unfollowUser(
+        @Path("username") username: String
+    )
 
     @POST("api/auth/register")
     suspend fun register(

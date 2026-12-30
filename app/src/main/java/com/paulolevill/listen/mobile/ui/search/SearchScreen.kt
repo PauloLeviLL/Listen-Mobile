@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,10 +49,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.paulolevill.listen.mobile.data.likes.LikedTracksState
+import com.paulolevill.listen.mobile.data.remote.ApiClient
+import com.paulolevill.listen.mobile.data.remote.ApiResult
 import com.paulolevill.listen.mobile.data.remote.CatalogSearchUiState
 import com.paulolevill.listen.mobile.data.remote.dto.ArtistCardDto
+import com.paulolevill.listen.mobile.data.remote.dto.PublicUserResponse
 import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
+import com.paulolevill.listen.mobile.data.social.filterOutCurrentUser
 import com.paulolevill.listen.mobile.ui.components.LikeHeartButton
 import coil3.compose.SubcomposeAsyncImage
 import kotlinx.coroutines.delay
@@ -81,10 +86,13 @@ fun SearchScreen(
     onLastSearchedQueryChange: (String) -> Unit = {},
     likedTracksState: LikedTracksState = LikedTracksState(),
     onToggleLike: ((YouTubeCatalogTrack) -> Unit)? = null,
+    currentUsername: String? = null,
+    onUserClick: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var manualFetchNonce by remember { mutableIntStateOf(0) }
     val lastManualFetchNonce = remember { mutableIntStateOf(0) }
+    var userResults by remember { mutableStateOf<List<PublicUserResponse>>(emptyList()) }
 
     val focusManager = LocalFocusManager.current
     val density = LocalDensity.current
@@ -95,8 +103,9 @@ fun SearchScreen(
 
     val normalizedQuery = query.trim()
 
-    LaunchedEffect(normalizedQuery, manualFetchNonce) {
+    LaunchedEffect(normalizedQuery, manualFetchNonce, currentUsername) {
         if (normalizedQuery.length < 2) {
+            userResults = emptyList()
             lastManualFetchNonce.intValue = manualFetchNonce
             onLastSearchedQueryChange("")
             onSearchStateChange(CatalogSearchUiState.Idle)
@@ -119,6 +128,12 @@ fun SearchScreen(
 
         onSearchStateChange(CatalogSearchUiState.Loading)
         onLastSearchedQueryChange(normalizedQuery)
+        val usersRes = ApiClient.safeApiCall { ApiClient.api.searchUsers(normalizedQuery) }
+        userResults = if (usersRes is ApiResult.Success) {
+            filterOutCurrentUser(usersRes.data.users, currentUsername)
+        } else {
+            emptyList()
+        }
         onSearchStateChange(onPerformSearch(normalizedQuery))
     }
 
@@ -313,10 +328,12 @@ fun SearchScreen(
                     SearchResultsSection(
                         query = normalizedQuery,
                         state = searchState,
+                        userResults = userResults,
                         onRetry = { retrySearch() },
                         onArtistClick = onArtistClick,
                         onCatalogAlbumClick = onCatalogAlbumClick,
                         onTrackClick = onTrackClick,
+                        onUserClick = onUserClick,
                         likedTracksState = likedTracksState,
                         onToggleLike = onToggleLike
                     )
@@ -332,10 +349,12 @@ fun SearchScreen(
 private fun SearchResultsSection(
     query: String,
     state: CatalogSearchUiState,
+    userResults: List<PublicUserResponse>,
     onRetry: () -> Unit,
     onArtistClick: (ArtistCardDto) -> Unit,
     onCatalogAlbumClick: (RecommendedAlbumResponse) -> Unit,
     onTrackClick: (YouTubeCatalogTrack) -> Unit,
+    onUserClick: (String) -> Unit,
     likedTracksState: LikedTracksState,
     onToggleLike: ((YouTubeCatalogTrack) -> Unit)?
 ) {
@@ -384,25 +403,45 @@ private fun SearchResultsSection(
             }
 
             CatalogSearchUiState.Empty -> {
-                SearchMessageCard(
-                    title = "Nenhum resultado encontrado",
-                    body = "Tente buscar por outro nome de música, artista ou álbum.",
-                    actionLabel = null,
-                    onAction = null
-                )
+                if (userResults.isNotEmpty()) {
+                    ResultSectionTitle("Usuários")
+                    Spacer(modifier = Modifier.height(10.dp))
+                    userResults.forEach { user ->
+                        UserResultRow(user = user, onClick = { onUserClick(user.username) })
+                    }
+                } else {
+                    SearchMessageCard(
+                        title = "Nenhum resultado encontrado",
+                        body = "Tente buscar por outro nome de música, artista, álbum ou usuário.",
+                        actionLabel = null,
+                        onAction = null
+                    )
+                }
             }
 
             is CatalogSearchUiState.Success -> {
                 val data = state.data
-                val hasAny = data.tracks.isNotEmpty() || data.albums.isNotEmpty() || data.artists.isNotEmpty()
+                val hasAny = data.tracks.isNotEmpty() ||
+                    data.albums.isNotEmpty() ||
+                    data.artists.isNotEmpty() ||
+                    userResults.isNotEmpty()
                 if (!hasAny) {
                     SearchMessageCard(
                         title = "Nenhum resultado encontrado",
-                        body = "Tente buscar por outro nome de música, artista ou álbum.",
+                        body = "Tente buscar por outro nome de música, artista, álbum ou usuário.",
                         actionLabel = null,
                         onAction = null
                     )
                 } else {
+                    if (userResults.isNotEmpty()) {
+                        ResultSectionTitle("Usuários")
+                        Spacer(modifier = Modifier.height(10.dp))
+                        userResults.forEach { user ->
+                            UserResultRow(user = user, onClick = { onUserClick(user.username) })
+                        }
+                        Spacer(modifier = Modifier.height(18.dp))
+                    }
+
                     if (data.tracks.isNotEmpty()) {
                         ResultSectionTitle("Músicas")
                         Spacer(modifier = Modifier.height(10.dp))
@@ -447,6 +486,49 @@ private fun ResultSectionTitle(title: String) {
         fontSize = 12.sp,
         fontWeight = FontWeight.Medium
     )
+}
+
+@Composable
+private fun UserResultRow(
+    user: PublicUserResponse,
+    onClick: () -> Unit
+) {
+    val label = user.displayName.ifBlank { user.username }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ResultArtwork(
+            label = label,
+            imageUrl = user.avatarUrl?.trim()?.takeIf { it.isNotEmpty() },
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+        )
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                color = SearchText,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = "@${user.username}",
+                color = SearchMuted,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
 }
 
 @Composable

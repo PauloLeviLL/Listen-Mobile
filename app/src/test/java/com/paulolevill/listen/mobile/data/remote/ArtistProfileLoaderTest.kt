@@ -254,6 +254,16 @@ class ArtistProfileLoaderTest {
                 throw CancellationException("cancelled profile")
             }
 
+            override suspend fun searchUsers(query: String, offset: Int, limit: Int): com.paulolevill.listen.mobile.data.remote.dto.UserSearchResponse = throw CancellationException("cancelled profile")
+            override suspend fun getPublicUser(username: String): com.paulolevill.listen.mobile.data.remote.dto.PublicUserResponse = throw CancellationException("cancelled profile")
+            override suspend fun getPublicUserLikes(username: String, offset: Int, limit: Int): com.paulolevill.listen.mobile.data.remote.dto.PublicProfileTrackPageResponse = throw CancellationException("cancelled profile")
+            override suspend fun getPublicUserPlaylists(username: String, offset: Int, limit: Int): com.paulolevill.listen.mobile.data.remote.dto.PublicProfilePlaylistPageResponse = throw CancellationException("cancelled profile")
+            override suspend fun getUserFollowers(username: String, offset: Int, limit: Int): com.paulolevill.listen.mobile.data.remote.dto.UserListResponse = throw CancellationException("cancelled profile")
+            override suspend fun getUserFollowing(username: String, offset: Int, limit: Int): com.paulolevill.listen.mobile.data.remote.dto.UserListResponse = throw CancellationException("cancelled profile")
+            override suspend fun getUserFollowStatus(username: String): com.paulolevill.listen.mobile.data.remote.dto.UserFollowStatusResponse = throw CancellationException("cancelled profile")
+            override suspend fun followUser(username: String) = throw CancellationException("cancelled profile")
+            override suspend fun unfollowUser(username: String) = throw CancellationException("cancelled profile")
+
             override suspend fun addPlaylistTrack(id: String, track: com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack): com.paulolevill.listen.mobile.data.remote.dto.PlaylistTrackAddResponse {
                 throw CancellationException("cancelled profile")
             }
@@ -376,6 +386,16 @@ class ArtistProfileLoaderTest {
                 throw CancellationException("cancelled discography")
             }
 
+            override suspend fun searchUsers(query: String, offset: Int, limit: Int): com.paulolevill.listen.mobile.data.remote.dto.UserSearchResponse = throw CancellationException("cancelled discography")
+            override suspend fun getPublicUser(username: String): com.paulolevill.listen.mobile.data.remote.dto.PublicUserResponse = throw CancellationException("cancelled discography")
+            override suspend fun getPublicUserLikes(username: String, offset: Int, limit: Int): com.paulolevill.listen.mobile.data.remote.dto.PublicProfileTrackPageResponse = throw CancellationException("cancelled discography")
+            override suspend fun getPublicUserPlaylists(username: String, offset: Int, limit: Int): com.paulolevill.listen.mobile.data.remote.dto.PublicProfilePlaylistPageResponse = throw CancellationException("cancelled discography")
+            override suspend fun getUserFollowers(username: String, offset: Int, limit: Int): com.paulolevill.listen.mobile.data.remote.dto.UserListResponse = throw CancellationException("cancelled discography")
+            override suspend fun getUserFollowing(username: String, offset: Int, limit: Int): com.paulolevill.listen.mobile.data.remote.dto.UserListResponse = throw CancellationException("cancelled discography")
+            override suspend fun getUserFollowStatus(username: String): com.paulolevill.listen.mobile.data.remote.dto.UserFollowStatusResponse = throw CancellationException("cancelled discography")
+            override suspend fun followUser(username: String) = throw CancellationException("cancelled discography")
+            override suspend fun unfollowUser(username: String) = throw CancellationException("cancelled discography")
+
             override suspend fun addPlaylistTrack(id: String, track: com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack): com.paulolevill.listen.mobile.data.remote.dto.PlaylistTrackAddResponse {
                 throw CancellationException("cancelled discography")
             }
@@ -497,6 +517,16 @@ class ArtistProfileLoaderTest {
             override suspend fun deletePlaylistCover(id: String): com.paulolevill.listen.mobile.data.remote.dto.PlaylistCoverResponse {
                 throw CancellationException("cancelled discography")
             }
+
+            override suspend fun searchUsers(query: String, offset: Int, limit: Int): com.paulolevill.listen.mobile.data.remote.dto.UserSearchResponse = throw CancellationException("cancelled discography")
+            override suspend fun getPublicUser(username: String): com.paulolevill.listen.mobile.data.remote.dto.PublicUserResponse = throw CancellationException("cancelled discography")
+            override suspend fun getPublicUserLikes(username: String, offset: Int, limit: Int): com.paulolevill.listen.mobile.data.remote.dto.PublicProfileTrackPageResponse = throw CancellationException("cancelled discography")
+            override suspend fun getPublicUserPlaylists(username: String, offset: Int, limit: Int): com.paulolevill.listen.mobile.data.remote.dto.PublicProfilePlaylistPageResponse = throw CancellationException("cancelled discography")
+            override suspend fun getUserFollowers(username: String, offset: Int, limit: Int): com.paulolevill.listen.mobile.data.remote.dto.UserListResponse = throw CancellationException("cancelled discography")
+            override suspend fun getUserFollowing(username: String, offset: Int, limit: Int): com.paulolevill.listen.mobile.data.remote.dto.UserListResponse = throw CancellationException("cancelled discography")
+            override suspend fun getUserFollowStatus(username: String): com.paulolevill.listen.mobile.data.remote.dto.UserFollowStatusResponse = throw CancellationException("cancelled discography")
+            override suspend fun followUser(username: String) = throw CancellationException("cancelled discography")
+            override suspend fun unfollowUser(username: String) = throw CancellationException("cancelled discography")
 
             override suspend fun addPlaylistTrack(id: String, track: com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack): com.paulolevill.listen.mobile.data.remote.dto.PlaylistTrackAddResponse {
                 throw CancellationException("cancelled discography")

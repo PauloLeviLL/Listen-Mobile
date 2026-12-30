@@ -11,9 +11,8 @@ import java.time.format.DateTimeParseException
  * Converte DTOs remotos de playlist no modelo local [Playlist].
  *
  * Decisões de mapeamento (contratos da API, Etapa 7):
- * - A API não expõe CreatedAtUtc nem IsPublic nas respostas; [Playlist.createdAt]
- *   usa [PlaylistSummaryResponse.updatedAtUtc] como proxy e [Playlist.isPublic]
- *   assume o default privado da API (false).
+ * - A API não expõe CreatedAtUtc nem distinção de visibilidade;
+ *   [Playlist.createdAt] usa [PlaylistSummaryResponse.updatedAtUtc] como proxy.
  * - [Playlist.coverId] (presets locais) não tem equivalente remoto; playlists
  *   remotas recebem null e usam [Playlist.coverUrl].
  */
@@ -36,7 +35,7 @@ object PlaylistMapper {
             name = summary.name,
             createdAt = updatedAt ?: 0L,
             coverId = null,
-            isPublic = false,
+            isPublic = true,
             description = summary.description,
             trackCount = summary.trackCount,
             coverUrl = effectiveCoverUrl,
@@ -61,7 +60,7 @@ object PlaylistMapper {
             name = detail.name,
             createdAt = updatedAt ?: 0L,
             coverId = null,
-            isPublic = false,
+            isPublic = true,
             description = detail.description,
             trackCount = detail.tracks.size,
             coverUrl = customCoverUrl ?: fallbackCoverUrl,

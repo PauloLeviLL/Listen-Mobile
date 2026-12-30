@@ -147,6 +147,9 @@ fun PlayerScreen(
     val selectedPlaylist = remember {
         mutableStateOf<Playlist?>(null)
     }
+    val publicProfileStack = remember {
+        mutableStateListOf<String>()
+    }
 
     val isAddingTracks = remember {
         mutableStateOf(false)
@@ -925,6 +928,16 @@ fun PlayerScreen(
         onCatalogAlbumClick = { album -> albumSelection.open(album) },
         onCatalogAlbumBack = { albumSelection.close() },
         onCatalogAlbumPlay = { tracks -> playbackSessionCoordinator.selectCatalogAlbum(tracks, 0) },
+        selectedPublicUsername = publicProfileStack.lastOrNull(),
+        onPublicUserClick = { username ->
+            selectedPlaylist.value = null
+            publicProfileStack.add(username)
+        },
+        onPublicUserBack = {
+            if (publicProfileStack.isNotEmpty()) {
+                publicProfileStack.removeAt(publicProfileStack.lastIndex)
+            }
+        },
 
         defaultVolume = defaultVolume,
         reduceMotion = reduceMotion,

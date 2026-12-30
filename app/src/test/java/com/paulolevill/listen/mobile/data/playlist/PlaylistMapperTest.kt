@@ -4,7 +4,6 @@ import com.paulolevill.listen.mobile.data.remote.dto.PlaylistDetailResponse
 import com.paulolevill.listen.mobile.data.remote.dto.PlaylistSummaryResponse
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -40,7 +39,7 @@ class PlaylistMapperTest {
             playlist.updatedAtUtc
         )
         assertNull(playlist.coverId)
-        assertFalse(playlist.isPublic)
+        assertTrue(playlist.isPublic)
         assertTrue(playlist.isRemote)
     }
 
