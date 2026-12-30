@@ -122,7 +122,10 @@ import com.paulolevill.listen.mobile.data.remote.toRecommendedAlbumsUi
 import com.paulolevill.listen.mobile.data.remote.toRecommendedTracksUi
 import com.paulolevill.listen.mobile.data.remote.toCatalogTrack
 import com.paulolevill.listen.mobile.playback.PlaybackController
+import com.paulolevill.listen.mobile.playback.PlaybackQueueContext
+import com.paulolevill.listen.mobile.playback.PlaybackQueueContextType
 import com.paulolevill.listen.mobile.playback.PlaybackQueueItem
+import com.paulolevill.listen.mobile.playback.resolveShelfContextType
 import com.paulolevill.listen.mobile.playback.YouTubeEmbedTrack
 import com.paulolevill.listen.mobile.ui.album.AlbumScreen
 import com.paulolevill.listen.mobile.ui.artist.ArtistScreen
@@ -198,6 +201,15 @@ fun HomeScreen(
     onCatalogTrackClickFromPlaylist: (YouTubeCatalogTrack, String) -> Unit = { track, _ ->
         onCatalogTrackClick(track)
     },
+    onAddToQueue: (YouTubeCatalogTrack) -> Unit = {},
+    onPlayContext: (List<YouTubeCatalogTrack>, Int, PlaybackQueueContext, String?) -> Unit = { tracks, startIndex, _, playlistId ->
+        tracks.getOrNull(startIndex)?.let { track ->
+            if (playlistId != null) onCatalogTrackClickFromPlaylist(track, playlistId)
+            else onCatalogTrackClick(track)
+        }
+    },
+    activeQueueContext: PlaybackQueueContext = PlaybackQueueContext(),
+    onTogglePlaylistShuffle: (String) -> Unit = {},
     onCatalogAlbumPlay: (List<YouTubeCatalogTrack>) -> Unit = {},
     onAlbumClick: (RecommendedAlbumUi) -> Unit,
     onRelatedArtistClick: (ArtistCardDto) -> Unit = {},
@@ -464,6 +476,14 @@ fun HomeScreen(
                             } else {
                                 selectedPublicUsername
                             }
+                            var pendingPlaylistShuffle by remember(selectedPlaylist.id) { mutableStateOf(false) }
+                            val isActivePlaylistQueue = activeQueueContext.type == PlaybackQueueContextType.PLAYLIST &&
+                                activeQueueContext.id == selectedPlaylist.id
+                            val effectivePlaylistShuffle = if (isActivePlaylistQueue) {
+                                activeQueueContext.effectiveShuffleEnabled
+                            } else {
+                                pendingPlaylistShuffle
+                            }
                             PlaylistScreen(
                                 playlist = selectedPlaylist,
                                 onBack = onPlaylistBack,
@@ -476,12 +496,70 @@ fun HomeScreen(
                                 detailState = playlistDetailState,
                                 onDetailRetry = onRetryPlaylistDetail,
                                 onTrackClick = { track ->
-                                    onCatalogTrackClickFromPlaylist(track, selectedPlaylist.id)
+                                    val detailTracks = (playlistDetailState as? PlaylistDetailUiState.Success)?.tracks
+                                    if (!detailTracks.isNullOrEmpty()) {
+                                        val idx = detailTracks.indexOfFirst {
+                                            it.provider == track.provider && it.externalId == track.externalId
+                                        }.coerceAtLeast(0)
+                                        onPlayContext(
+                                            detailTracks,
+                                            idx,
+                                            PlaybackQueueContext(
+                                                type = PlaybackQueueContextType.PLAYLIST,
+                                                id = selectedPlaylist.id,
+                                                shuffleEnabled = effectivePlaylistShuffle
+                                            ),
+                                            selectedPlaylist.id
+                                        )
+                                    } else {
+                                        onCatalogTrackClickFromPlaylist(track, selectedPlaylist.id)
+                                    }
                                 },
                                 likedTracksState = likedTracksState,
                                 onToggleLike = onToggleLikeTrack,
                                 isReadOnly = !isOwnPlaylist,
                                 ownerName = playlistOwnerName,
+                                isShuffleEnabled = effectivePlaylistShuffle,
+                                onToggleShuffle = {
+                                    if (isActivePlaylistQueue) {
+                                        onTogglePlaylistShuffle(selectedPlaylist.id)
+                                    } else {
+                                        pendingPlaylistShuffle = !pendingPlaylistShuffle
+                                    }
+                                },
+                                onPlaySequential = {
+                                    val detailTracks = (playlistDetailState as? PlaylistDetailUiState.Success)?.tracks
+                                    if (!detailTracks.isNullOrEmpty()) {
+                                        pendingPlaylistShuffle = false
+                                        onPlayContext(
+                                            detailTracks,
+                                            0,
+                                            PlaybackQueueContext(
+                                                type = PlaybackQueueContextType.PLAYLIST,
+                                                id = selectedPlaylist.id,
+                                                shuffleEnabled = false
+                                            ),
+                                            selectedPlaylist.id
+                                        )
+                                    }
+                                },
+                                onPlayShuffle = {
+                                    val detailTracks = (playlistDetailState as? PlaylistDetailUiState.Success)?.tracks
+                                    if (!detailTracks.isNullOrEmpty()) {
+                                        pendingPlaylistShuffle = true
+                                        val randomStart = kotlin.random.Random.nextInt(detailTracks.size)
+                                        onPlayContext(
+                                            detailTracks,
+                                            randomStart,
+                                            PlaybackQueueContext(
+                                                type = PlaybackQueueContextType.PLAYLIST,
+                                                id = selectedPlaylist.id,
+                                                shuffleEnabled = true
+                                            ),
+                                            selectedPlaylist.id
+                                        )
+                                    }
+                                },
                                 modifier = Modifier.weight(1f)
                             )
                         } else if (selectedPublicUsername != null) {
@@ -633,6 +711,7 @@ fun HomeScreen(
                                         onLastSearchedQueryChange = { lastSearchedQuery = it },
                                         likedTracksState = likedTracksState,
                                         onToggleLike = onToggleLikeTrack,
+                                        onAddToQueue = onAddToQueue,
                                         currentUsername = authUser?.username,
                                         onUserClick = onPublicUserClick,
                                         modifier = Modifier.weight(1f)
@@ -703,6 +782,8 @@ fun HomeScreen(
                                         onPlayTrackList = { list -> list.firstOrNull()?.let(onTrackClick) },
                                         onPlayRecommendations = onPlayRecommendations,
                                         onQueueClick = onQueueClick,
+                                        onAddToQueue = onAddToQueue,
+                                        onPlayContext = onPlayContext,
                                         onAlbumClick = onAlbumClick,
                                         onArtistClick = onArtistClick,
                                         publicPlaylistsState = publicPlaylistsState,
@@ -1016,6 +1097,8 @@ private fun HomeFeedContent(
     onPlayTrackList: (List<RecommendedTrackUi>) -> Unit,
     onPlayRecommendations: () -> Unit,
     onQueueClick: () -> Unit,
+    onAddToQueue: (YouTubeCatalogTrack) -> Unit = {},
+    onPlayContext: (List<YouTubeCatalogTrack>, Int, PlaybackQueueContext, String?) -> Unit = { _, _, _, _ -> },
     onAlbumClick: (RecommendedAlbumUi) -> Unit,
     onArtistClick: (ArtistCardDto) -> Unit,
     publicPlaylistsState: PublicPlaylistsUiState = PublicPlaylistsUiState.Empty,
@@ -1244,17 +1327,41 @@ private fun HomeFeedContent(
                             recommendations.shelves.forEachIndexed { index, shelf ->
                                 val shelfTracks = recommendationShelvesTracks.getOrNull(index).orEmpty()
                                 if (shelfTracks.isNotEmpty()) {
+                                    val shelfTitle = if (!renderedShelf) "Mixes de músicas" else shelf.title
+                                    val shelfContextType = resolveShelfContextType(shelf.id)
+                                    val shelfCatalogTracks = shelfTracks.map { it.toCatalogTrack() }
                                     HomeTrackColumnsSection(
-                                        title = if (!renderedShelf) "Mixes de músicas" else shelf.title,
+                                        title = shelfTitle,
                                         tracks = shelfTracks,
                                         likedIds = likedIds,
-                                        onTrackClick = onTrackClick,
+                                        onTrackClick = { clicked ->
+                                            if (shelfContextType != null) {
+                                                val startIdx = shelfTracks.indexOfFirst { it.id == clicked.id }.coerceAtLeast(0)
+                                                onPlayContext(
+                                                    shelfCatalogTracks,
+                                                    startIdx,
+                                                    PlaybackQueueContext(type = shelfContextType, id = shelf.id),
+                                                    null
+                                                )
+                                            } else {
+                                                onTrackClick(clicked)
+                                            }
+                                        },
                                         onToggleLike = onToggleLike,
                                         onPlayAll = {
-                                            if (!renderedShelf) onPlayRecommendations()
-                                            else onPlayTrackList(shelfTracks)
+                                            if (shelfContextType != null) {
+                                                onPlayContext(
+                                                    shelfCatalogTracks,
+                                                    0,
+                                                    PlaybackQueueContext(type = shelfContextType, id = shelf.id),
+                                                    null
+                                                )
+                                            } else {
+                                                onPlayTrackList(shelfTracks)
+                                            }
                                         },
-                                        onQueueClick = onQueueClick
+                                        onQueueClick = onQueueClick,
+                                        onAddToQueue = onAddToQueue
                                     )
                                     renderedShelf = true
                                     Spacer(modifier = Modifier.height(24.dp))
@@ -1336,6 +1443,7 @@ private fun HomeTrackColumnsSection(
     onToggleLike: (RecommendedTrackUi) -> Unit,
     onPlayAll: () -> Unit,
     onQueueClick: () -> Unit,
+    onAddToQueue: (YouTubeCatalogTrack) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val columns = remember(tracks) { tracks.chunked(4) }
@@ -1397,7 +1505,7 @@ private fun HomeTrackColumnsSection(
                                 isLiked = track.likeKey()?.let { it in likedIds } ?: false,
                                 onClick = { onTrackClick(track) },
                                 onToggleLike = { onToggleLike(track) },
-                                onQueueClick = onQueueClick
+                                onQueueClick = { onAddToQueue(track.toCatalogTrack()) }
                             )
                         }
                     }
@@ -1523,7 +1631,7 @@ private fun HomeCompactTrackRow(
 
                 DropdownMenuItem(
                     text = {
-                        Text("Ver fila", color = Color.White)
+                        Text("Adicionar à fila", color = Color.White)
                     },
                     onClick = {
                         menuExpanded = false

@@ -40,6 +40,7 @@ data class PlaybackSessionUiState(
     val activeYouTubeTrack: YouTubeEmbedTrack? = null,
     val fullPlayerVisible: Boolean = false,
     val queue: List<PlaybackQueueItem> = emptyList(),
+    val queueContext: PlaybackQueueContext = PlaybackQueueContext(),
     val currentIndex: Int = PlaybackQueue.INDEX_NONE,
     val currentItem: PlaybackQueueItem? = null,
     val playbackStatus: PlaybackStatus = PlaybackStatus.IDLE,
@@ -120,12 +121,49 @@ class PlaybackSessionCoordinator(
         startIndex: Int = 0,
         sourcePlaylistId: String? = null
     ) {
+        val normalizedPlaylistId = sourcePlaylistId?.trim()?.takeIf { it.isNotEmpty() }
+        val context = if (normalizedPlaylistId != null) {
+            PlaybackQueueContext(
+                type = PlaybackQueueContextType.PLAYLIST,
+                id = normalizedPlaylistId,
+                shuffleEnabled = false
+            )
+        } else {
+            PlaybackQueueContext(
+                type = PlaybackQueueContextType.ALBUM,
+                shuffleEnabled = false
+            )
+        }
+        selectCatalogContext(
+            tracks = tracks,
+            startIndex = startIndex,
+            context = context,
+            sourcePlaylistId = normalizedPlaylistId
+        )
+    }
+
+    fun selectCatalogContext(
+        tracks: List<YouTubeCatalogTrack>,
+        startIndex: Int = 0,
+        context: PlaybackQueueContext = PlaybackQueueContext(),
+        sourcePlaylistId: String? = null
+    ) {
         if (tracks.isEmpty()) {
-            onUnavailable("Nenhuma faixa disponível neste álbum.")
+            onUnavailable("Nenhuma faixa disponível nesta seleção.")
             return
         }
+        val normalizedContext = context.normalized()
         val normalizedPlaylistId = sourcePlaylistId?.trim()?.takeIf { it.isNotEmpty() }
+            ?: if (normalizedContext.type == PlaybackQueueContextType.PLAYLIST) normalizedContext.id else null
         val validStart = startIndex.coerceIn(0, tracks.size - 1)
+        val orderedTracks = if (normalizedContext.effectiveShuffleEnabled && tracks.size > 1) {
+            val selected = tracks[validStart]
+            val rest = tracks.filterIndexed { index, _ -> index != validStart }.shuffled()
+            listOf(selected) + rest
+        } else {
+            tracks
+        }
+        val effectiveStart = if (normalizedContext.effectiveShuffleEnabled) 0 else validStart
 
         val previousItem = queue.currentItem
         val previousPosition = mutableUiState.value.positionMs ?: 0L
@@ -136,9 +174,9 @@ class PlaybackSessionCoordinator(
         activeSelectionJob = scope.launch {
             val resolvedItems = mutableListOf<Pair<Int, PlaybackQueueItem>>()
 
-            for (i in tracks.indices) {
+            for (i in orderedTracks.indices) {
                 if (generation != selectionGeneration) return@launch
-                val track = tracks[i]
+                val track = orderedTracks[i]
                 var capturedMediaItem: PlaybackMediaItem? = null
                 val result = try {
                     catalogCoordinator.select(track) { item ->
@@ -182,17 +220,15 @@ class PlaybackSessionCoordinator(
             if (generation != selectionGeneration) return@launch
 
             if (resolvedItems.isEmpty()) {
-                onUnavailable("Nenhuma faixa reproduzível neste álbum.")
+                onUnavailable("Nenhuma faixa reproduzível nesta seleção.")
                 return@launch
             }
 
             val queueItems = resolvedItems.map { it.second }
-
-            // Find first playable track at or after startIndex
-            var playIndex = resolvedItems.indexOfFirst { it.first >= validStart }
+            var playIndex = resolvedItems.indexOfFirst { it.first >= effectiveStart }
             if (playIndex < 0) playIndex = 0
 
-            if (!queue.replace(queueItems, 0)) {
+            if (!queue.replace(queueItems, 0, normalizedContext)) {
                 onFailure(CatalogPlaybackResult.FailureKind.INVALID_RESPONSE)
                 return@launch
             }
@@ -200,6 +236,81 @@ class PlaybackSessionCoordinator(
                 onFailure(CatalogPlaybackResult.FailureKind.SESSION_UNAVAILABLE)
             }
         }
+    }
+
+    /**
+     * Adiciona uma faixa manualmente ao final da fila atual sem interromper a reprodução
+     * e sem alterar o contexto ativo.
+     */
+    fun enqueueTrack(
+        track: YouTubeCatalogTrack,
+        sourcePlaylistId: String? = null
+    ) {
+        val normalizedPlaylistId = sourcePlaylistId?.trim()?.takeIf { it.isNotEmpty() }
+        scope.launch {
+            var capturedMediaItem: PlaybackMediaItem? = null
+            val result = try {
+                catalogCoordinator.select(track) { item ->
+                    capturedMediaItem = item
+                    true
+                }
+            } catch (e: CancellationException) {
+                throw e
+            }
+
+            val queueItem = when (result) {
+                is CatalogPlaybackResult.Started -> capturedMediaItem?.let {
+                    PlaybackQueueItem.Media3(
+                        media = it,
+                        sourcePlaylistId = normalizedPlaylistId
+                    )
+                }
+                is CatalogPlaybackResult.EmbedOnly -> PlaybackQueueItem.YouTube(
+                    track = result.track,
+                    sourcePlaylistId = normalizedPlaylistId
+                )
+                is CatalogPlaybackResult.Unavailable,
+                is CatalogPlaybackResult.Failed,
+                is CatalogPlaybackResult.Superseded -> null
+            } ?: run {
+                onUnavailable("Não foi possível adicionar esta música à fila.")
+                return@launch
+            }
+
+            if (queue.insert(queue.size, queueItem)) {
+                publishQueueSnapshot()
+            }
+        }
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int): Boolean {
+        if (!queue.move(fromIndex, toIndex)) return false
+        publishQueueSnapshot()
+        return true
+    }
+
+    fun setPlaylistShuffle(enabled: Boolean): Boolean {
+        if (!queue.setPlaylistShuffle(enabled)) return false
+        publishQueueSnapshot()
+        return true
+    }
+
+    fun togglePlaylistShuffle(): Boolean {
+        val current = queue.context
+        if (current.type != PlaybackQueueContextType.PLAYLIST) return false
+        return setPlaylistShuffle(!current.shuffleEnabled)
+    }
+
+    private fun publishQueueSnapshot() {
+        val items = queue.items
+        val currentIdx = queue.currentIndex
+        onQueueChanged(items, currentIdx)
+        mutableUiState.value = mutableUiState.value.copy(
+            queue = items,
+            queueContext = queue.context,
+            currentIndex = currentIdx,
+            currentItem = queue.currentItem
+        )
     }
 
     fun selectCatalogTrack(
@@ -1019,6 +1130,8 @@ class PlaybackSessionCoordinator(
     }
 
     private fun requestRadioContinuation(endedItem: PlaybackQueueItem): Boolean {
+        // Filas contextuais (Mix, Radar, Álbum, Playlist) nunca são invadidas pelo rádio automático.
+        if (queue.context.type != PlaybackQueueContextType.MANUAL) return false
         val source = recommendationsSource ?: return false
         val seed = endedItem.recommendationReference() ?: return false
         val state = mutableUiState.value

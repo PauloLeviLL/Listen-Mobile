@@ -101,6 +101,8 @@ import com.paulolevill.listen.mobile.data.lyrics.findActiveLyricIndex
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
 import com.paulolevill.listen.mobile.playback.PlaybackController
 import com.paulolevill.listen.mobile.playback.PlaybackQueue
+import com.paulolevill.listen.mobile.playback.PlaybackQueueContext
+import com.paulolevill.listen.mobile.playback.PlaybackQueueContextType
 import com.paulolevill.listen.mobile.playback.PlaybackQueueItem
 import com.paulolevill.listen.mobile.playback.PlaybackStatus
 import com.paulolevill.listen.mobile.playback.YouTubeEmbedPlaybackError
@@ -174,6 +176,7 @@ fun FullPlayerScreen(
     onYouTubeSeekTo: (Long) -> Unit = {},
     onYouTubeEndSession: () -> Unit = {},
     globalQueue: List<PlaybackQueueItem> = emptyList(),
+    globalQueueContext: PlaybackQueueContext = PlaybackQueueContext(),
     globalCurrentIndex: Int = PlaybackQueue.INDEX_NONE,
     currentQueueItem: PlaybackQueueItem? = null,
     playbackStatus: PlaybackStatus = PlaybackStatus.IDLE,
@@ -182,6 +185,7 @@ fun FullPlayerScreen(
     globalDurationMs: Long? = null,
     errorMessage: String? = null,
     onPlayAt: (Int) -> Unit = {},
+    onMoveQueueItem: (Int, Int) -> Unit = { _, _ -> },
     onSkipPrevious: () -> Unit = {},
     onSkipNext: () -> Unit = {},
     onTogglePlayPause: () -> Unit = {},
@@ -461,10 +465,13 @@ fun FullPlayerScreen(
                     controller?.playAt(index)
                 }
             },
+            onMoveItem = if (usesGlobalQueue) onMoveQueueItem else null,
             onTogglePlayPause = {
                 if (usesGlobalQueue) onTogglePlayPause() else controller?.togglePlayPause()
             },
-            onDismiss = { showingQueue = false }
+            onDismiss = { showingQueue = false },
+            isShuffleEnabled = usesGlobalQueue && globalQueueContext.effectiveShuffleEnabled,
+            showShuffleIndicator = usesGlobalQueue && globalQueueContext.type == PlaybackQueueContextType.PLAYLIST
         )
     }
 }

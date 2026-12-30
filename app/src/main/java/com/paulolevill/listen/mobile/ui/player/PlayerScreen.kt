@@ -704,6 +704,26 @@ fun PlayerScreen(
         onCatalogTrackClickFromPlaylist = { track, playlistId ->
             playbackSessionCoordinator.selectCatalogTrack(track, sourcePlaylistId = playlistId)
         },
+        onAddToQueue = { track ->
+            playbackSessionCoordinator.enqueueTrack(track)
+        },
+        onPlayContext = { tracks, startIndex, context, playlistId ->
+            playbackSessionCoordinator.selectCatalogContext(
+                tracks = tracks,
+                startIndex = startIndex,
+                context = context,
+                sourcePlaylistId = playlistId
+            )
+        },
+        activeQueueContext = sessionUiState.queueContext,
+        onTogglePlaylistShuffle = { playlistId ->
+            val current = sessionUiState.queueContext
+            if (current.type == com.paulolevill.listen.mobile.playback.PlaybackQueueContextType.PLAYLIST &&
+                current.id == playlistId
+            ) {
+                playbackSessionCoordinator.togglePlaylistShuffle()
+            }
+        },
         onRelatedArtistClick = { artist -> artistSelection.open(artist) },
         onAlbumClick = { album -> albumSelection.open(album.toRecommendedAlbumResponse()) },
 
@@ -1071,6 +1091,7 @@ fun PlayerScreen(
                     playbackSessionCoordinator.endYouTubeSession()
                 },
                 globalQueue = sessionUiState.queue,
+                globalQueueContext = sessionUiState.queueContext,
                 globalCurrentIndex = sessionUiState.currentIndex,
                 currentQueueItem = sessionUiState.currentItem,
                 playbackStatus = sessionUiState.playbackStatus,
@@ -1084,6 +1105,9 @@ fun PlayerScreen(
                 onToggleLike = { track -> likedTracksController.toggleLike(track) },
                 artworkTheme = artworkTheme,
                 onPlayAt = { index -> playbackSessionCoordinator.playAt(index) },
+                onMoveQueueItem = { fromIndex, toIndex ->
+                    playbackSessionCoordinator.moveQueueItem(fromIndex, toIndex)
+                },
                 onSkipPrevious = { playbackSessionCoordinator.skipToPrevious() },
                 onSkipNext = { playbackSessionCoordinator.skipToNext() },
                 onTogglePlayPause = { playbackSessionCoordinator.togglePlayPause() },

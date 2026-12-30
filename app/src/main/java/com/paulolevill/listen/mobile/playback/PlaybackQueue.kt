@@ -6,6 +6,40 @@ enum class PlaybackQueueOrigin {
     RECOMMENDED
 }
 
+/** Contexto da fila ativa para isolar sequências e regras de reprodução aleatória. */
+enum class PlaybackQueueContextType {
+    MIX,
+    DISCOVERY_RADAR,
+    ALBUM,
+    PLAYLIST,
+    MANUAL
+}
+
+const val RECOMMENDATION_SHELF_ID_DAILY_MIX = "daily-mix"
+const val RECOMMENDATION_SHELF_ID_DISCOVERY_RADAR = "discovery-weekly"
+
+fun resolveShelfContextType(shelfId: String): PlaybackQueueContextType? =
+    when (shelfId.trim().lowercase()) {
+        RECOMMENDATION_SHELF_ID_DISCOVERY_RADAR -> PlaybackQueueContextType.DISCOVERY_RADAR
+        RECOMMENDATION_SHELF_ID_DAILY_MIX -> PlaybackQueueContextType.MIX
+        else -> null
+    }
+
+data class PlaybackQueueContext(
+    val type: PlaybackQueueContextType = PlaybackQueueContextType.MANUAL,
+    val id: String? = null,
+    val shuffleEnabled: Boolean = false
+) {
+    /** Reprodução aleatória só é permitida explicitamente em playlists. */
+    val effectiveShuffleEnabled: Boolean
+        get() = type == PlaybackQueueContextType.PLAYLIST && shuffleEnabled
+
+    fun normalized(): PlaybackQueueContext = copy(
+        id = id?.trim()?.takeIf { it.isNotEmpty() },
+        shuffleEnabled = effectiveShuffleEnabled
+    )
+}
+
 /**
  * Item da fila global do Listen.
  *
@@ -93,8 +127,13 @@ data class QueueRemoval(
  */
 class PlaybackQueue {
     private val backing = mutableListOf<PlaybackQueueItem>()
+    private var sequentialOrderIds: List<String> = emptyList()
+    private var manualInsertionOrderIds: List<String> = emptyList()
 
     var currentIndex: Int = INDEX_NONE
+        private set
+
+    var context: PlaybackQueueContext = PlaybackQueueContext()
         private set
 
     val items: List<PlaybackQueueItem>
@@ -106,11 +145,16 @@ class PlaybackQueue {
     val currentItem: PlaybackQueueItem?
         get() = backing.getOrNull(currentIndex)
 
-    fun replace(items: List<PlaybackQueueItem>, startIndex: Int = 0): Boolean {
+    fun replace(
+        items: List<PlaybackQueueItem>,
+        startIndex: Int = 0,
+        context: PlaybackQueueContext = PlaybackQueueContext()
+    ): Boolean {
         if (items.isEmpty()) {
             if (startIndex != 0) return false
             backing.clear()
             currentIndex = INDEX_NONE
+            this.context = context.normalized()
             return true
         }
         if (startIndex !in items.indices) return false
@@ -121,7 +165,73 @@ class PlaybackQueue {
         }
         backing.clear()
         backing.addAll(unique)
+        sequentialOrderIds = unique.map { it.itemId }
+        manualInsertionOrderIds = emptyList()
         currentIndex = startIndex
+        this.context = context.normalized()
+        return true
+    }
+
+    fun setPlaylistShuffle(enabled: Boolean, shuffleTransform: (List<PlaybackQueueItem>) -> List<PlaybackQueueItem> = { it.shuffled() }): Boolean {
+        if (context.type != PlaybackQueueContextType.PLAYLIST) return false
+        if (context.shuffleEnabled == enabled) return true
+
+        val currentId = currentItem?.itemId
+        if (enabled) {
+            if (sequentialOrderIds.isEmpty()) {
+                sequentialOrderIds = backing.map { it.itemId }
+            }
+            if (backing.size > 1 && currentId != null) {
+                val active = backing.first { it.itemId == currentId }
+                val others = backing.filterNot { it.itemId == currentId }
+                val shuffledOthers = shuffleTransform(others)
+                backing.clear()
+                backing.add(active)
+                backing.addAll(shuffledOthers)
+                currentIndex = 0
+            }
+        } else if (sequentialOrderIds.isNotEmpty()) {
+            val byId = backing.associateBy { it.itemId }
+            val restored = ArrayList<PlaybackQueueItem>(backing.size)
+            val seen = HashSet<String>(backing.size)
+            for (id in sequentialOrderIds) {
+                val item = byId[id] ?: continue
+                if (seen.add(id)) restored.add(item)
+            }
+            for (id in manualInsertionOrderIds) {
+                val item = byId[id] ?: continue
+                if (seen.add(id)) restored.add(item)
+            }
+            for (item in backing) {
+                if (seen.add(item.itemId)) restored.add(item)
+            }
+            backing.clear()
+            backing.addAll(restored)
+            currentIndex = if (currentId != null) backing.indexOfFirst { it.itemId == currentId } else INDEX_NONE
+        }
+
+        context = context.copy(shuffleEnabled = enabled)
+        return true
+    }
+
+    fun move(fromIndex: Int, toIndex: Int): Boolean {
+        if (fromIndex !in backing.indices || toIndex !in backing.indices) return false
+        if (fromIndex == toIndex) return true
+
+        val moved = backing.removeAt(fromIndex)
+        backing.add(toIndex, moved)
+
+        currentIndex = when {
+            currentIndex == fromIndex -> toIndex
+            fromIndex < currentIndex && toIndex >= currentIndex -> currentIndex - 1
+            fromIndex > currentIndex && toIndex <= currentIndex -> currentIndex + 1
+            else -> currentIndex
+        }
+        // Quando o shuffle está desligado, a reordenação manual passa a ser a ordem sequencial.
+        if (!context.effectiveShuffleEnabled) {
+            sequentialOrderIds = backing.map { it.itemId }
+            manualInsertionOrderIds = emptyList()
+        }
         return true
     }
 
@@ -130,6 +240,9 @@ class PlaybackQueue {
         val wasEmpty = backing.isEmpty()
         val queued = makeUniqueId(item, backing)
         backing.add(index, queued)
+        if (queued.itemId !in sequentialOrderIds) {
+            manualInsertionOrderIds = manualInsertionOrderIds + queued.itemId
+        }
         if (!wasEmpty && currentIndex != INDEX_NONE && index <= currentIndex) {
             currentIndex += 1
         }
@@ -147,6 +260,8 @@ class PlaybackQueue {
         val wasCurrent = index == currentIndex
         val oldCurrentId = currentItem?.itemId
         val removed = backing.removeAt(index)
+        sequentialOrderIds = sequentialOrderIds.filterNot { it == removed.itemId }
+        manualInsertionOrderIds = manualInsertionOrderIds.filterNot { it == removed.itemId }
 
         if (backing.isEmpty()) {
             currentIndex = INDEX_NONE
@@ -168,7 +283,10 @@ class PlaybackQueue {
 
     fun clear() {
         backing.clear()
+        sequentialOrderIds = emptyList()
+        manualInsertionOrderIds = emptyList()
         currentIndex = INDEX_NONE
+        context = PlaybackQueueContext()
     }
 
     private fun makeUniqueId(

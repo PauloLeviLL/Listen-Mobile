@@ -2,6 +2,8 @@ package com.paulolevill.listen.mobile.ui.player
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,36 +19,51 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import com.paulolevill.listen.mobile.playback.PlaybackQueueItem
 import com.paulolevill.listen.mobile.ui.components.rememberSizedImageRequest
 import com.paulolevill.listen.mobile.ui.components.stableUniqueKeys
+import kotlinx.coroutines.launch
 
 private val QueueSheetBackground = Color(0xFF17171A)
 private val QueueCurrentCardBackground = Color(0xFF232327)
+private val QueueDraggedCardBackground = Color(0xFF2C2C32)
 private val QueueArtworkBackground = Color(0xFF2A2A2F)
 private val QueueMutedText = Color(0xFFA1A1AA)
 private val QueueHandleColor = Color.White.copy(alpha = 0.28f)
@@ -84,10 +101,19 @@ internal fun QueueBottomSheet(
     items: List<QueueDisplayItem>,
     isPlaying: Boolean,
     onSelectIndex: (Int) -> Unit,
+    onMoveItem: ((Int, Int) -> Unit)? = null,
     onTogglePlayPause: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    isShuffleEnabled: Boolean = false,
+    showShuffleIndicator: Boolean = false
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val rowStepPx = remember(density) { with(density) { 66.dp.toPx() } }
+    val autoScrollEdgePx = remember(density) { with(density) { 72.dp.toPx() } }
+
     val currentItem = remember(items) { items.firstOrNull { it.isCurrent } }
     val upcomingItems = remember(items, currentItem) {
         if (currentItem == null) {
@@ -96,6 +122,11 @@ internal fun QueueBottomSheet(
             items.filter { it.queueIndex > currentItem.queueIndex }
         }
     }
+    val latestUpcoming = rememberUpdatedState(upcomingItems)
+    val latestOnMove = rememberUpdatedState(onMoveItem)
+
+    var draggedKey by remember { mutableStateOf<String?>(null) }
+    var dragDeltaY by remember { mutableFloatStateOf(0f) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -121,13 +152,49 @@ internal fun QueueBottomSheet(
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
         ) {
-            Text(
-                text = "Fila",
-                color = Color.White,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.3).sp
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Fila",
+                    color = Color.White,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.3).sp
+                )
+                if (showShuffleIndicator) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                if (isShuffleEnabled) Color.White.copy(alpha = 0.16f)
+                                else Color.White.copy(alpha = 0.06f)
+                            )
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Shuffle,
+                            contentDescription = if (isShuffleEnabled) {
+                                "Ordem aleatória ativada"
+                            } else {
+                                "Ordem sequencial"
+                            },
+                            tint = if (isShuffleEnabled) Color.White else QueueMutedText,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = if (isShuffleEnabled) "Aleatório" else "Sequencial",
+                            color = if (isShuffleEnabled) Color.White else QueueMutedText,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(4.dp))
 
@@ -160,6 +227,7 @@ internal fun QueueBottomSheet(
                 }
             } else {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -187,13 +255,71 @@ internal fun QueueBottomSheet(
                             )
                         }
 
-                        items(
+                        itemsIndexed(
                             items = upcomingItems,
-                            key = { it.key }
-                        ) { item ->
+                            key = { _, item -> item.key }
+                        ) { _, item ->
+                            val isDragged = draggedKey == item.key
+                            val dragModifier = if (onMoveItem != null) {
+                                Modifier.pointerInput(item.key) {
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = {
+                                            draggedKey = item.key
+                                            dragDeltaY = 0f
+                                        },
+                                        onDragEnd = {
+                                            draggedKey = null
+                                            dragDeltaY = 0f
+                                        },
+                                        onDragCancel = {
+                                            draggedKey = null
+                                            dragDeltaY = 0f
+                                        },
+                                        onDrag = { change, dragAmount ->
+                                            change.consume()
+                                            val moveCallback = latestOnMove.value ?: return@detectDragGesturesAfterLongPress
+                                            val list = latestUpcoming.value
+                                            val activeIdx = list.indexOfFirst { it.key == item.key }
+                                            if (activeIdx < 0) return@detectDragGesturesAfterLongPress
+
+                                            dragDeltaY += dragAmount.y
+                                            if (dragDeltaY >= rowStepPx && activeIdx < list.lastIndex) {
+                                                val target = list[activeIdx + 1]
+                                                moveCallback(list[activeIdx].queueIndex, target.queueIndex)
+                                                dragDeltaY -= rowStepPx
+                                            } else if (dragDeltaY <= -rowStepPx && activeIdx > 0) {
+                                                val target = list[activeIdx - 1]
+                                                moveCallback(list[activeIdx].queueIndex, target.queueIndex)
+                                                dragDeltaY += rowStepPx
+                                            }
+
+                                            // Auto-scroll when dragging near viewport edges.
+                                            val layoutInfo = listState.layoutInfo
+                                            val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.key == item.key }
+                                            if (itemInfo != null) {
+                                                val topEdge = itemInfo.offset + dragDeltaY
+                                                val bottomEdge = topEdge + itemInfo.size
+                                                when {
+                                                    bottomEdge > layoutInfo.viewportEndOffset - autoScrollEdgePx ->
+                                                        scope.launch { listState.scrollBy(18f) }
+                                                    topEdge < layoutInfo.viewportStartOffset + autoScrollEdgePx ->
+                                                        scope.launch { listState.scrollBy(-18f) }
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                            } else {
+                                Modifier
+                            }
+
                             QueueUpcomingTrackRow(
                                 item = item,
-                                onClick = { onSelectIndex(item.queueIndex) }
+                                isDragged = isDragged,
+                                dragOffsetY = if (isDragged) dragDeltaY else 0f,
+                                showDragHandle = onMoveItem != null,
+                                onClick = { onSelectIndex(item.queueIndex) },
+                                modifier = dragModifier
                             )
                         }
                     }
@@ -279,13 +405,23 @@ private fun QueueCurrentTrackCard(
 @Composable
 private fun QueueUpcomingTrackRow(
     item: QueueDisplayItem,
-    onClick: () -> Unit
+    isDragged: Boolean,
+    dragOffsetY: Float,
+    showDragHandle: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .zIndex(if (isDragged) 1f else 0f)
+            .graphicsLayer {
+                translationY = dragOffsetY
+                shadowElevation = if (isDragged) 12f else 0f
+            }
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
+            .background(if (isDragged) QueueDraggedCardBackground else Color.Transparent)
+            .clickable(enabled = !isDragged, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -315,6 +451,15 @@ private fun QueueUpcomingTrackRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+
+        if (showDragHandle) {
+            Icon(
+                imageVector = Icons.Default.DragHandle,
+                contentDescription = "Arrastar para reordenar",
+                tint = if (isDragged) Color.White else QueueMutedText.copy(alpha = 0.7f),
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }

@@ -27,7 +27,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -146,6 +152,7 @@ fun SearchScreen(
     onLastSearchedQueryChange: (String) -> Unit = {},
     likedTracksState: LikedTracksState = LikedTracksState(),
     onToggleLike: ((YouTubeCatalogTrack) -> Unit)? = null,
+    onAddToQueue: ((YouTubeCatalogTrack) -> Unit)? = null,
     currentUsername: String? = null,
     onUserClick: (String) -> Unit = {},
     modifier: Modifier = Modifier
@@ -340,6 +347,7 @@ fun SearchScreen(
                         items = recentItems,
                         likedTracksState = likedTracksState,
                         onToggleLike = onToggleLike,
+                        onAddToQueue = onAddToQueue,
                         onTrackClick = onTrackClick,
                         onArtistClick = onArtistClick,
                         onAlbumClick = onCatalogAlbumClick,
@@ -403,7 +411,8 @@ fun SearchScreen(
                         onTrackClick = onTrackClick,
                         onUserClick = onUserClick,
                         likedTracksState = likedTracksState,
-                        onToggleLike = onToggleLike
+                        onToggleLike = onToggleLike,
+                        onAddToQueue = onAddToQueue
                     )
                 }
             }
@@ -421,7 +430,8 @@ private fun LazyListScope.searchResultsItems(
     onTrackClick: (YouTubeCatalogTrack) -> Unit,
     onUserClick: (String) -> Unit,
     likedTracksState: LikedTracksState,
-    onToggleLike: ((YouTubeCatalogTrack) -> Unit)?
+    onToggleLike: ((YouTubeCatalogTrack) -> Unit)?,
+    onAddToQueue: ((YouTubeCatalogTrack) -> Unit)? = null
 ) {
     when (state) {
         CatalogSearchUiState.Idle,
@@ -512,6 +522,7 @@ private fun LazyListScope.searchResultsItems(
                             track = track,
                             isLiked = likedTracksState.isLiked(track),
                             onToggleLike = onToggleLike?.let { callback -> { callback(track) } },
+                            onAddToQueue = onAddToQueue?.let { callback -> { callback(track) } },
                             onClick = { onTrackClick(track) }
                         )
                     }
@@ -639,6 +650,7 @@ private fun TrackResultRow(
     track: YouTubeCatalogTrack,
     isLiked: Boolean,
     onToggleLike: (() -> Unit)?,
+    onAddToQueue: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     Row(
@@ -691,6 +703,36 @@ private fun TrackResultRow(
                 onClick = onToggleLike,
                 inactiveTint = SearchMuted
             )
+        }
+
+        if (onAddToQueue != null) {
+            var menuExpanded by remember { mutableStateOf(false) }
+            Box {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "Mais opções de ${track.title}",
+                        tint = SearchMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    containerColor = SearchSurfaceHigh
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Adicionar à fila", color = SearchText) },
+                        onClick = {
+                            menuExpanded = false
+                            onAddToQueue()
+                        }
+                    )
+                }
+            }
         }
     }
 }
@@ -918,6 +960,7 @@ private fun LazyListScope.recentSearchesItems(
     items: List<RecentSearchEntry>,
     likedTracksState: LikedTracksState,
     onToggleLike: ((YouTubeCatalogTrack) -> Unit)?,
+    onAddToQueue: ((YouTubeCatalogTrack) -> Unit)? = null,
     onTrackClick: (YouTubeCatalogTrack) -> Unit,
     onArtistClick: (ArtistCardDto) -> Unit,
     onAlbumClick: (RecommendedAlbumResponse) -> Unit,

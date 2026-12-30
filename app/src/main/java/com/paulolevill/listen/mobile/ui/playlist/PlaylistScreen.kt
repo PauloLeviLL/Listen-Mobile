@@ -26,7 +26,8 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -128,6 +129,10 @@ fun PlaylistScreen(
     onToggleLike: ((YouTubeCatalogTrack) -> Unit)? = null,
     isReadOnly: Boolean = false,
     ownerName: String? = null,
+    isShuffleEnabled: Boolean = false,
+    onToggleShuffle: (() -> Unit)? = null,
+    onPlaySequential: (() -> Unit)? = null,
+    onPlayShuffle: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -463,16 +468,64 @@ fun PlaylistScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    IconButton(
-                        onClick = onShare,
-                        modifier = Modifier.size(40.dp)
+                    val hasTracks = (detailState as? PlaylistDetailUiState.Success)
+                        ?.tracks
+                        ?.isNotEmpty() == true
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Share,
-                            contentDescription = "Compartilhar playlist",
-                            tint = PlaylistSecondaryText,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        !hasTracks -> Color(0xFF1C1C20)
+                                        isShuffleEnabled -> Color.White.copy(alpha = 0.22f)
+                                        else -> Color(0xFF232327)
+                                    }
+                                )
+                                .clickable(enabled = hasTracks) {
+                                    when {
+                                        onPlayShuffle != null -> onPlayShuffle()
+                                        onToggleShuffle != null -> onToggleShuffle()
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Shuffle,
+                                contentDescription = "Reproduzir em ordem aleatória",
+                                tint = when {
+                                    !hasTracks -> PlaylistSecondaryText.copy(alpha = 0.45f)
+                                    isShuffleEnabled -> Color.White
+                                    else -> Color.White.copy(alpha = 0.9f)
+                                },
+                                modifier = Modifier.size(23.dp)
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (hasTracks) Color.White else Color.White.copy(alpha = 0.3f)
+                                )
+                                .clickable(enabled = hasTracks) {
+                                    onPlaySequential?.invoke()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = "Reproduzir playlist",
+                                tint = Color(0xFF121212),
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
                     }
                 }
             }
