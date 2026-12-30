@@ -206,6 +206,13 @@ class ArtistProfileLoaderTest {
                 throw CancellationException("cancelled profile")
             }
 
+            override suspend fun resolveAlbumTracks(
+                artist: String,
+                album: String
+            ): com.paulolevill.listen.mobile.data.remote.dto.AlbumTracklistResponse {
+                throw CancellationException("cancelled profile")
+            }
+
             override suspend fun getTrending(): List<com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack> {
                 throw CancellationException("cancelled profile")
             }
@@ -233,6 +240,17 @@ class ArtistProfileLoaderTest {
             }
 
             override suspend fun deletePlaylist(id: String) {
+                throw CancellationException("cancelled profile")
+            }
+
+            override suspend fun uploadPlaylistCover(
+                id: String,
+                file: okhttp3.MultipartBody.Part
+            ): com.paulolevill.listen.mobile.data.remote.dto.PlaylistCoverResponse {
+                throw CancellationException("cancelled profile")
+            }
+
+            override suspend fun deletePlaylistCover(id: String): com.paulolevill.listen.mobile.data.remote.dto.PlaylistCoverResponse {
                 throw CancellationException("cancelled profile")
             }
 
@@ -310,6 +328,13 @@ class ArtistProfileLoaderTest {
                 throw CancellationException("cancelled discography")
             }
 
+            override suspend fun resolveAlbumTracks(
+                artist: String,
+                album: String
+            ): com.paulolevill.listen.mobile.data.remote.dto.AlbumTracklistResponse {
+                throw CancellationException("cancelled discography")
+            }
+
             override suspend fun getTrending(): List<com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack> {
                 throw CancellationException("cancelled discography")
             }
@@ -337,6 +362,17 @@ class ArtistProfileLoaderTest {
             }
 
             override suspend fun deletePlaylist(id: String) {
+                throw CancellationException("cancelled discography")
+            }
+
+            override suspend fun uploadPlaylistCover(
+                id: String,
+                file: okhttp3.MultipartBody.Part
+            ): com.paulolevill.listen.mobile.data.remote.dto.PlaylistCoverResponse {
+                throw CancellationException("cancelled discography")
+            }
+
+            override suspend fun deletePlaylistCover(id: String): com.paulolevill.listen.mobile.data.remote.dto.PlaylistCoverResponse {
                 throw CancellationException("cancelled discography")
             }
 
@@ -414,6 +450,13 @@ class ArtistProfileLoaderTest {
                 throw CancellationException("cancelled discography")
             }
 
+            override suspend fun resolveAlbumTracks(
+                artist: String,
+                album: String
+            ): com.paulolevill.listen.mobile.data.remote.dto.AlbumTracklistResponse {
+                throw CancellationException("cancelled discography")
+            }
+
             override suspend fun getTrending(): List<com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack> {
                 throw CancellationException("cancelled discography")
             }
@@ -441,6 +484,17 @@ class ArtistProfileLoaderTest {
             }
 
             override suspend fun deletePlaylist(id: String) {
+                throw CancellationException("cancelled discography")
+            }
+
+            override suspend fun uploadPlaylistCover(
+                id: String,
+                file: okhttp3.MultipartBody.Part
+            ): com.paulolevill.listen.mobile.data.remote.dto.PlaylistCoverResponse {
+                throw CancellationException("cancelled discography")
+            }
+
+            override suspend fun deletePlaylistCover(id: String): com.paulolevill.listen.mobile.data.remote.dto.PlaylistCoverResponse {
                 throw CancellationException("cancelled discography")
             }
 

@@ -126,8 +126,10 @@ import com.paulolevill.listen.mobile.ui.home.components.RecommendedTrackUi
 import com.paulolevill.listen.mobile.ui.home.components.YouTubeMiniPlayer
 import com.paulolevill.listen.mobile.ui.library.LibraryScreen
 import com.paulolevill.listen.mobile.ui.playlist.AddTracksScreen
+import com.paulolevill.listen.mobile.ui.playlist.AddTracksSubmitResult
 import com.paulolevill.listen.mobile.ui.playlist.CreatePlaylistScreen
 import com.paulolevill.listen.mobile.ui.playlist.PlaylistScreen
+import com.paulolevill.listen.mobile.ui.playlist.addTrackCandidateKey
 import com.paulolevill.listen.mobile.ui.profile.ProfileScreen
 import com.paulolevill.listen.mobile.ui.search.SearchScreen
 import com.paulolevill.listen.mobile.ui.settings.SettingsScreen
@@ -183,12 +185,16 @@ fun HomeScreen(
     onPlaylistBack: () -> Unit = {},
     onPlaylistRename: (String) -> Unit = {},
     onPlaylistCoverChange: (String?) -> Unit = {},
+    onPlaylistPickCover: (Playlist) -> Unit = {},
     onPlaylistVisibilityChange: (Boolean) -> Unit = {},
     onPlaylistShare: () -> Unit = {},
     onPlaylistAddTracks: () -> Unit = {},
     onPlaylistDelete: () -> Unit = {},
     isAddingTracks: Boolean = false,
     onAddTracksBack: () -> Unit = {},
+    onConfirmAddTracks: suspend (List<YouTubeCatalogTrack>) -> AddTracksSubmitResult = {
+        AddTracksSubmitResult(addedCount = 0, duplicateCount = 0)
+    },
     playlistListState: PlaylistListUiState = PlaylistListUiState.Idle,
     onRetryPlaylists: () -> Unit = {},
     playlistDetailState: PlaylistDetailUiState = PlaylistDetailUiState.Idle,
@@ -371,9 +377,21 @@ fun HomeScreen(
                                 modifier = Modifier.weight(1f)
                             )
                         } else if (isAddingTracks && selectedPlaylist != null) {
+                            val existingKeys = remember(playlistDetailState) {
+                                (playlistDetailState as? PlaylistDetailUiState.Success)
+                                    ?.tracks
+                                    ?.map { addTrackCandidateKey(it) }
+                                    ?.toSet()
+                                    ?: emptySet()
+                            }
                             AddTracksScreen(
                                 playlistName = selectedPlaylist.name,
                                 onBack = onAddTracksBack,
+                                existingTrackKeys = existingKeys,
+                                likedTracks = likedTracksState.likedTracks,
+                                likedLoadState = likedTracksState.loadState,
+                                onRetryLikes = onRefreshLikes,
+                                onConfirmAddTracks = onConfirmAddTracks,
                                 modifier = Modifier.weight(1f)
                             )
                         } else if (selectedPlaylist != null) {
@@ -382,11 +400,13 @@ fun HomeScreen(
                                 onBack = onPlaylistBack,
                                 onRename = onPlaylistRename,
                                 onCoverChange = onPlaylistCoverChange,
+                                onPickCoverClick = { onPlaylistPickCover(selectedPlaylist) },
                                 onShare = onPlaylistShare,
                                 onAddTracks = onPlaylistAddTracks,
                                 onDelete = onPlaylistDelete,
                                 detailState = playlistDetailState,
                                 onDetailRetry = onRetryPlaylistDetail,
+                                onTrackClick = onCatalogTrackClick,
                                 likedTracksState = likedTracksState,
                                 onToggleLike = onToggleLikeTrack,
                                 modifier = Modifier.weight(1f)
@@ -436,6 +456,7 @@ fun HomeScreen(
                                         playlistListState = playlistListState,
                                         onRetryPlaylists = onRetryPlaylists,
                                         onPlaylistClick = onPlaylistClick,
+                                        onPlaylistCoverClick = onPlaylistPickCover,
                                         modifier = Modifier.weight(1f)
                                     )
                                 }

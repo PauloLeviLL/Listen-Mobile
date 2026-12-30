@@ -8,6 +8,7 @@ import com.paulolevill.listen.mobile.data.remote.dto.CreatePlaylistRequest
 import com.paulolevill.listen.mobile.data.remote.dto.GoogleLoginRequest
 import com.paulolevill.listen.mobile.data.remote.dto.HealthResponse
 import com.paulolevill.listen.mobile.data.remote.dto.LoginRequest
+import com.paulolevill.listen.mobile.data.remote.dto.PlaylistCoverResponse
 import com.paulolevill.listen.mobile.data.remote.dto.PlaylistDetailResponse
 import com.paulolevill.listen.mobile.data.remote.dto.PlaylistSummaryResponse
 import com.paulolevill.listen.mobile.data.remote.dto.PlaylistTrackAddResponse
@@ -21,10 +22,13 @@ import com.paulolevill.listen.mobile.data.remote.dto.UpdatePlaylistRequest
 import com.paulolevill.listen.mobile.data.remote.dto.TrackLyricsResponse
 import com.paulolevill.listen.mobile.data.remote.dto.UserProfileResponse
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
+import okhttp3.MultipartBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Multipart
 import retrofit2.http.PATCH
+import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.POST
 import retrofit2.http.PUT
@@ -102,6 +106,18 @@ interface ListenApi {
     suspend fun deletePlaylist(
         @Path("id") id: String
     )
+
+    @Multipart
+    @PUT("api/playlists/{id}/cover")
+    suspend fun uploadPlaylistCover(
+        @Path("id") id: String,
+        @Part file: MultipartBody.Part
+    ): PlaylistCoverResponse
+
+    @DELETE("api/playlists/{id}/cover")
+    suspend fun deletePlaylistCover(
+        @Path("id") id: String
+    ): PlaylistCoverResponse
 
     @POST("api/playlists/{id}/tracks")
     suspend fun addPlaylistTrack(

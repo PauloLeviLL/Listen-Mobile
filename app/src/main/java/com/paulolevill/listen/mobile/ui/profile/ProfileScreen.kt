@@ -550,6 +550,7 @@ private fun ProfilePlaylistItem(
         ProfileCoverBox(
             coverId = playlist.coverId,
             coverUrl = playlist.coverUrl,
+            customCoverUrl = playlist.customCoverUrl,
             modifier = Modifier.size(58.dp),
             iconSize = 24
         )
@@ -589,6 +590,7 @@ private fun ProfilePlaylistItem(
 private fun ProfileCoverBox(
     coverId: String?,
     coverUrl: String? = null,
+    customCoverUrl: String? = null,
     modifier: Modifier = Modifier,
     iconSize: Int
 ) {
@@ -603,15 +605,21 @@ private fun ProfileCoverBox(
         }
     }
 
+    val resolvedCoverUrl = com.paulolevill.listen.mobile.ui.playlist.resolvePlaylistCoverUrl(
+        coverId = coverId,
+        coverUrl = coverUrl,
+        customCoverUrl = customCoverUrl
+    )
+
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(4.dp))
             .background(solidColor),
         contentAlignment = Alignment.Center
     ) {
-        if (coverId == null && !coverUrl.isNullOrBlank()) {
+        if (resolvedCoverUrl != null) {
             SubcomposeAsyncImage(
-                model = coverUrl,
+                model = resolvedCoverUrl,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,

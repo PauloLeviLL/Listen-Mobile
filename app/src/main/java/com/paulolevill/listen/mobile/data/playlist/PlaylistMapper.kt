@@ -27,6 +27,9 @@ object PlaylistMapper {
 
     fun toPlaylist(summary: PlaylistSummaryResponse): Playlist {
         val updatedAt = parseTimestampToEpochMillis(summary.updatedAtUtc)
+        val customCoverUrl = summary.customCoverUrl?.trim()?.takeIf { it.isNotEmpty() }
+        val effectiveCoverUrl = customCoverUrl
+            ?: summary.coverUrl?.trim()?.takeIf { it.isNotEmpty() }
 
         return Playlist(
             id = summary.id,
@@ -36,7 +39,8 @@ object PlaylistMapper {
             isPublic = false,
             description = summary.description,
             trackCount = summary.trackCount,
-            coverUrl = summary.coverUrl,
+            coverUrl = effectiveCoverUrl,
+            customCoverUrl = customCoverUrl,
             updatedAtUtc = updatedAt,
             isRemote = true
         )
@@ -44,6 +48,13 @@ object PlaylistMapper {
 
     fun toPlaylist(detail: PlaylistDetailResponse): Playlist {
         val updatedAt = parseTimestampToEpochMillis(detail.updatedAtUtc)
+        val customCoverUrl = detail.customCoverUrl?.trim()?.takeIf { it.isNotEmpty() }
+        val fallbackCoverUrl = detail.coverUrl?.trim()?.takeIf { it.isNotEmpty() }
+            ?: detail.tracks
+                .firstOrNull()
+                ?.artworkUrl
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
 
         return Playlist(
             id = detail.id,
@@ -53,10 +64,8 @@ object PlaylistMapper {
             isPublic = false,
             description = detail.description,
             trackCount = detail.tracks.size,
-            coverUrl = detail.tracks
-                .firstOrNull()
-                ?.artworkUrl
-                ?.takeIf { it.isNotBlank() },
+            coverUrl = customCoverUrl ?: fallbackCoverUrl,
+            customCoverUrl = customCoverUrl,
             updatedAtUtc = updatedAt,
             isRemote = true
         )

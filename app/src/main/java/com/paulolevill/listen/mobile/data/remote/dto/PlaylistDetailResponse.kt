@@ -8,5 +8,7 @@ data class PlaylistDetailResponse(
     val name: String,
     val description: String? = null,
     val updatedAtUtc: String = "",
-    val tracks: List<YouTubeCatalogTrack> = emptyList()
+    val tracks: List<YouTubeCatalogTrack> = emptyList(),
+    val customCoverUrl: String? = null,
+    val coverUrl: String? = null
 )

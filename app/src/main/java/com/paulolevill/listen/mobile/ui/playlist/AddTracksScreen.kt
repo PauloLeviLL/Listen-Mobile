@@ -1,4 +1,3 @@
-
 package com.paulolevill.listen.mobile.ui.playlist
 
 import androidx.activity.compose.BackHandler
@@ -25,16 +24,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddCircleOutline
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -42,17 +45,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.SubcomposeAsyncImage
+import com.paulolevill.listen.mobile.data.likes.likeKey
+import com.paulolevill.listen.mobile.data.remote.ApiResult
+import com.paulolevill.listen.mobile.data.remote.CatalogHomeRepository
+import com.paulolevill.listen.mobile.data.remote.CatalogSearchRepository
+import com.paulolevill.listen.mobile.data.remote.HomeFeedRepository
+import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
+import com.paulolevill.listen.mobile.ui.home.HomeFeedLoadState
+import kotlinx.coroutines.delay
 
 private val AddTracksBackground = Color(0xFF0E0E0E)
 private val AddTracksSurface = Color(0xFF141416)
@@ -61,68 +73,204 @@ private val AddTracksBorder = Color(0xFF2E2E33)
 private val AddTracksText = Color.White
 private val AddTracksMuted = Color(0xFFA1A1AA)
 
+internal const val FILTER_CATALOG = "Músicas"
+internal const val FILTER_LIKED = "Das suas curtidas"
+internal const val FILTER_RECENT = "Tocados recentemente"
+
 private val AddTracksFilters = listOf(
-    "Músicas",
-    "Das suas curtidas",
-    "Tocados recentemente"
+    FILTER_CATALOG,
+    FILTER_LIKED,
+    FILTER_RECENT
 )
 
-data class AddTrackCandidate(
-    val id: String,
-    val title: String,
-    val artist: String,
-    val category: String = "Músicas",
-    val coverColors: List<Color> = listOf(
-        Color(0xFF3A3A3D),
-        Color(0xFF1B1B1E)
-    )
+data class AddTracksSubmitResult(
+    val addedCount: Int,
+    val duplicateCount: Int,
+    val failedKeys: Set<String> = emptySet(),
+    val errorMessage: String? = null
 )
+
+internal fun addTrackCandidateKey(track: YouTubeCatalogTrack): String =
+    track.likeKey() ?: "${track.provider.trim()}:${track.externalId.trim()}"
+
+internal fun filterAddTrackCandidates(
+    tracks: List<YouTubeCatalogTrack>,
+    query: String
+): List<YouTubeCatalogTrack> {
+    val normalized = query.trim()
+    if (normalized.isEmpty()) return tracks
+    return tracks.filter { track ->
+        track.title.contains(normalized, ignoreCase = true) ||
+            track.artist.contains(normalized, ignoreCase = true)
+    }
+}
+
+internal fun toggleOrderedTrackSelection(
+    current: List<YouTubeCatalogTrack>,
+    track: YouTubeCatalogTrack
+): List<YouTubeCatalogTrack> {
+    val key = addTrackCandidateKey(track)
+    val exists = current.any { addTrackCandidateKey(it) == key }
+    return if (exists) {
+        current.filterNot { addTrackCandidateKey(it) == key }
+    } else {
+        current + track
+    }
+}
 
 @Composable
 fun AddTracksScreen(
     playlistName: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    tracks: List<AddTrackCandidate> = emptyList(),
-    onTrackAdded: (AddTrackCandidate) -> Unit = {}
+    existingTrackKeys: Set<String> = emptySet(),
+    likedTracks: List<YouTubeCatalogTrack> = emptyList(),
+    likedLoadState: HomeFeedLoadState = HomeFeedLoadState.Idle,
+    onRetryLikes: () -> Unit = {},
+    onConfirmAddTracks: suspend (List<YouTubeCatalogTrack>) -> AddTracksSubmitResult = {
+        AddTracksSubmitResult(addedCount = 0, duplicateCount = 0)
+    }
 ) {
-    var selectedFilter by remember {
-        mutableStateOf("Músicas")
+    var selectedFilter by remember { mutableStateOf(FILTER_CATALOG) }
+    var query by remember { mutableStateOf("") }
+    var retryNonce by remember { mutableIntStateOf(0) }
+
+    val catalogSearchRepository = remember { CatalogSearchRepository() }
+    val catalogHomeRepository = remember { CatalogHomeRepository() }
+    val homeFeedRepository = remember { HomeFeedRepository() }
+
+    var trendingTracks by remember { mutableStateOf<List<YouTubeCatalogTrack>>(emptyList()) }
+    var trendingLoading by remember { mutableStateOf(false) }
+    var trendingError by remember { mutableStateOf<String?>(null) }
+
+    var searchResults by remember { mutableStateOf<List<YouTubeCatalogTrack>>(emptyList()) }
+    var searchLoading by remember { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf<String?>(null) }
+
+    var recentTracks by remember { mutableStateOf<List<YouTubeCatalogTrack>>(emptyList()) }
+    var recentLoading by remember { mutableStateOf(false) }
+    var recentError by remember { mutableStateOf<String?>(null) }
+
+    var selectedTracks by remember { mutableStateOf<List<YouTubeCatalogTrack>>(emptyList()) }
+    val selectedKeys = remember(selectedTracks) {
+        selectedTracks.map { addTrackCandidateKey(it) }.toSet()
+    }
+    var isSubmitting by remember { mutableStateOf(false) }
+    var submitError by remember { mutableStateOf<String?>(null) }
+    var submitTrigger by remember { mutableIntStateOf(0) }
+
+    val normalizedQuery = query.trim()
+
+    // Carrega tendências reais para o filtro inicial "Músicas" sem consulta.
+    LaunchedEffect(retryNonce) {
+        if (trendingTracks.isNotEmpty() && trendingError == null) return@LaunchedEffect
+        trendingLoading = true
+        trendingError = null
+        when (val result = catalogHomeRepository.getTrending()) {
+            is ApiResult.Success -> trendingTracks = result.data
+            is ApiResult.NetworkError -> trendingError = "Sem conexão com a internet."
+            is ApiResult.Timeout -> trendingError = "O carregamento demorou demais."
+            else -> trendingError = "Não foi possível carregar as músicas."
+        }
+        trendingLoading = false
     }
 
-    var query by remember {
-        mutableStateOf("")
-    }
-
-    val addedTrackIds = remember {
-        mutableStateListOf<String>()
-    }
-
-    val normalizedQuery = query.trim().lowercase()
-
-    val filteredTracks = remember(
-        tracks,
-        selectedFilter,
-        normalizedQuery
-    ) {
-        tracks.filter { track ->
-            val matchesFilter = when (selectedFilter) {
-                "Músicas" -> true
-                else -> track.category.equals(
-                    selectedFilter,
-                    ignoreCase = true
-                )
+    // Recarrega o histórico ao entrar no filtro "Tocados recentemente", preservando
+    // pesquisa e seleção e mantendo itens já exibidos durante a atualização.
+    LaunchedEffect(selectedFilter, retryNonce) {
+        if (selectedFilter != FILTER_RECENT) return@LaunchedEffect
+        recentLoading = recentTracks.isEmpty()
+        recentError = null
+        when (val result = homeFeedRepository.loadListeningHistory()) {
+            is ApiResult.Success -> {
+                recentTracks = result.data
+                recentError = null
             }
+            is ApiResult.NetworkError -> recentError = "Sem conexão com a internet."
+            is ApiResult.Timeout -> recentError = "O carregamento demorou demais."
+            is ApiResult.HttpError -> recentError = if (result.code == 401) {
+                "Entre novamente para ver seu histórico."
+            } else {
+                "Não foi possível carregar os tocados recentemente."
+            }
+            else -> recentError = "Não foi possível carregar os tocados recentemente."
+        }
+        recentLoading = false
+    }
 
-            val matchesQuery = normalizedQuery.isBlank() ||
-                    track.title.lowercase().contains(normalizedQuery) ||
-                    track.artist.lowercase().contains(normalizedQuery)
+    // Pesquisa remota com debounce apenas na aba "Músicas" e >= 2 caracteres.
+    LaunchedEffect(selectedFilter, normalizedQuery, retryNonce) {
+        if (selectedFilter != FILTER_CATALOG || normalizedQuery.length < 2) {
+            searchResults = emptyList()
+            searchError = null
+            searchLoading = false
+            return@LaunchedEffect
+        }
+        delay(350)
+        searchLoading = true
+        searchError = null
+        when (val result = catalogSearchRepository.searchOverview(normalizedQuery)) {
+            is ApiResult.Success -> searchResults = result.data.tracks
+            is ApiResult.NetworkError -> searchError = "Sem conexão com a internet."
+            is ApiResult.Timeout -> searchError = "A busca demorou demais. Tente novamente."
+            else -> searchError = "Não foi possível buscar músicas agora."
+        }
+        searchLoading = false
+    }
 
-            matchesFilter && matchesQuery
+    // Submissão em lote preservando exatamente a ordem de seleção do usuário.
+    LaunchedEffect(submitTrigger) {
+        if (submitTrigger == 0) return@LaunchedEffect
+        val batch = selectedTracks
+        if (batch.isEmpty()) return@LaunchedEffect
+
+        isSubmitting = true
+        submitError = null
+        val result = onConfirmAddTracks(batch)
+        isSubmitting = false
+
+        if (result.failedKeys.isEmpty() && result.errorMessage == null) {
+            selectedTracks = emptyList()
+            onBack()
+        } else {
+            // Mantém apenas as faixas que falharam, na ordem original.
+            selectedTracks = selectedTracks.filter { addTrackCandidateKey(it) in result.failedKeys }
+            submitError = result.errorMessage ?: "Algumas músicas não puderam ser adicionadas."
         }
     }
 
-    BackHandler(onBack = onBack)
+    val visibleTracks = remember(
+        selectedFilter,
+        normalizedQuery,
+        trendingTracks,
+        searchResults,
+        likedTracks,
+        recentTracks
+    ) {
+        when (selectedFilter) {
+            FILTER_LIKED -> filterAddTrackCandidates(likedTracks, normalizedQuery)
+            FILTER_RECENT -> filterAddTrackCandidates(recentTracks, normalizedQuery)
+            else -> if (normalizedQuery.length >= 2) {
+                searchResults
+            } else {
+                filterAddTrackCandidates(trendingTracks, normalizedQuery)
+            }
+        }
+    }
+
+    val isLoading = when (selectedFilter) {
+        FILTER_RECENT -> recentLoading
+        FILTER_LIKED -> likedLoadState is HomeFeedLoadState.Loading && likedTracks.isEmpty()
+        else -> if (normalizedQuery.length >= 2) searchLoading else trendingLoading
+    }
+
+    val currentError = when (selectedFilter) {
+        FILTER_RECENT -> recentError
+        FILTER_LIKED -> (likedLoadState as? HomeFeedLoadState.Error)?.message
+        else -> if (normalizedQuery.length >= 2) searchError else trendingError
+    }
+
+    BackHandler(enabled = !isSubmitting, onBack = onBack)
 
     Column(
         modifier = modifier
@@ -138,10 +286,7 @@ fun AddTracksScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(
-                        horizontal = 16.dp,
-                        vertical = 10.dp
-                    )
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
                     .height(48.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -149,11 +294,11 @@ fun AddTracksScreen(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .clickable(onClick = onBack),
+                        .clickable(enabled = !isSubmitting, onClick = onBack),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.ArrowBack,
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Voltar",
                         tint = AddTracksText,
                         modifier = Modifier.size(23.dp)
@@ -190,9 +335,9 @@ fun AddTracksScreen(
                     modifier = Modifier.width(44.dp),
                     contentAlignment = Alignment.CenterEnd
                 ) {
-                    if (addedTrackIds.isNotEmpty()) {
+                    if (selectedTracks.isNotEmpty()) {
                         Text(
-                            text = "+${addedTrackIds.size}",
+                            text = "+${selectedTracks.size}",
                             color = AddTracksText,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
@@ -212,13 +357,8 @@ fun AddTracksScreen(
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(
-                        top = 14.dp,
-                        bottom = 12.dp
-                    ),
-                contentPadding = PaddingValues(
-                    horizontal = 18.dp
-                ),
+                    .padding(top = 14.dp, bottom = 12.dp),
+                contentPadding = PaddingValues(horizontal = 18.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(AddTracksFilters) { filter ->
@@ -228,199 +368,223 @@ fun AddTracksScreen(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(
-                                if (selected) {
-                                    Color.White
-                                } else {
-                                    AddTracksSurfaceHigh
-                                }
+                                if (selected) Color.White else AddTracksSurfaceHigh
                             )
                             .border(
                                 width = 1.dp,
-                                color = if (selected) {
-                                    Color.White
-                                } else {
-                                    AddTracksBorder
-                                },
+                                color = if (selected) Color.White else AddTracksBorder,
                                 shape = CircleShape
                             )
-                            .clickable {
-                                selectedFilter = filter
+                            .clickable(enabled = !isSubmitting) {
+                                selectedFilter = if (selected && filter != FILTER_CATALOG) {
+                                    FILTER_CATALOG
+                                } else {
+                                    filter
+                                }
                             }
-                            .padding(
-                                horizontal = 16.dp,
-                                vertical = 9.dp
-                            )
+                            .padding(horizontal = 16.dp, vertical = 9.dp)
                     ) {
                         Text(
                             text = filter,
-                            color = if (selected) {
-                                Color(0xFF111111)
-                            } else {
-                                AddTracksText
-                            },
+                            color = if (selected) Color(0xFF111111) else AddTracksText,
                             fontSize = 13.sp,
-                            fontWeight = if (selected) {
-                                FontWeight.SemiBold
-                            } else {
-                                FontWeight.Medium
-                            },
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1
                         )
                     }
                 }
             }
 
-            // Lista ou estado vazio
-            if (filteredTracks.isNotEmpty()) {
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentPadding = PaddingValues(
-                        start = 18.dp,
-                        end = 18.dp,
-                        top = 4.dp,
-                        bottom = 16.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(
-                        filteredTracks,
-                        key = { it.id }
-                    ) { track ->
-                        val isAdded = addedTrackIds.contains(track.id)
+            if (!submitError.isNullOrBlank()) {
+                Text(
+                    text = submitError.orEmpty(),
+                    color = Color(0xFFFCA5A5),
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)
+                )
+            }
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                    if (!isAdded) {
-                                        addedTrackIds.add(track.id)
-                                        onTrackAdded(track)
+            when {
+                isLoading -> {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(28.dp),
+                            color = AddTracksText,
+                            strokeWidth = 2.dp
+                        )
+                    }
+                }
+
+                currentError != null -> {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = 28.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = currentError,
+                                color = AddTracksMuted,
+                                fontSize = 13.sp,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            TextButton(
+                                onClick = {
+                                    if (selectedFilter == FILTER_LIKED) {
+                                        onRetryLikes()
+                                    } else {
+                                        retryNonce++
                                     }
                                 }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(
-                                        Brush.linearGradient(track.coverColors)
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.PlayArrow,
-                                    contentDescription = "Prévia",
-                                    tint = Color.White.copy(alpha = 0.92f),
-                                    modifier = Modifier.size(28.dp)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.width(14.dp))
-
-                            Column(
-                                modifier = Modifier.weight(1f)
                             ) {
                                 Text(
-                                    text = track.title,
+                                    text = "Tentar novamente",
                                     color = AddTracksText,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-
-                                Spacer(modifier = Modifier.height(3.dp))
-
-                                Text(
-                                    text = track.artist,
-                                    color = AddTracksMuted,
-                                    fontSize = 13.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
+                        }
+                    }
+                }
 
-                            Spacer(modifier = Modifier.width(10.dp))
+                visibleTracks.isNotEmpty() -> {
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentPadding = PaddingValues(
+                            start = 18.dp,
+                            end = 18.dp,
+                            top = 4.dp,
+                            bottom = 16.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(
+                            items = visibleTracks,
+                            key = { addTrackCandidateKey(it) }
+                        ) { track ->
+                            val key = addTrackCandidateKey(track)
+                            val alreadyInPlaylist = key in existingTrackKeys
+                            val isSelected = key in selectedKeys
 
-                            Icon(
-                                imageVector = if (isAdded) {
-                                    Icons.Default.CheckCircle
-                                } else {
-                                    Icons.Default.AddCircleOutline
-                                },
-                                contentDescription = if (isAdded) {
-                                    "Adicionada"
-                                } else {
-                                    "Adicionar música"
-                                },
-                                tint = if (isAdded) {
-                                    Color.White
-                                } else {
-                                    AddTracksMuted
-                                },
-                                modifier = Modifier.size(25.dp)
+                            AddTrackResultRow(
+                                track = track,
+                                alreadyInPlaylist = alreadyInPlaylist,
+                                isSelected = isSelected,
+                                enabled = !isSubmitting && !alreadyInPlaylist,
+                                onToggle = {
+                                    selectedTracks = toggleOrderedTrackSelection(selectedTracks, track)
+                                }
                             )
                         }
                     }
                 }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 28.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally
+
+                else -> {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = 28.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(62.dp)
-                                .clip(CircleShape)
-                                .background(AddTracksSurfaceHigh),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.MusicNote,
-                                contentDescription = null,
-                                tint = AddTracksMuted,
-                                modifier = Modifier.size(28.dp)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(
+                                modifier = Modifier
+                                    .size(62.dp)
+                                    .clip(CircleShape)
+                                    .background(AddTracksSurfaceHigh),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.MusicNote,
+                                    contentDescription = null,
+                                    tint = AddTracksMuted,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(18.dp))
+
+                            Text(
+                                text = when {
+                                    normalizedQuery.isNotEmpty() -> "Nenhum resultado encontrado"
+                                    selectedFilter == FILTER_LIKED -> "Você ainda não curtiu músicas"
+                                    selectedFilter == FILTER_RECENT -> "Nenhuma música tocada recentemente"
+                                    else -> "Nenhuma música disponível"
+                                },
+                                color = AddTracksText,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Center
+                            )
+
+                            Spacer(modifier = Modifier.height(7.dp))
+
+                            Text(
+                                text = if (normalizedQuery.isNotEmpty()) {
+                                    "Tente buscar por outro título ou artista."
+                                } else {
+                                    "Use a barra de pesquisa abaixo para encontrar músicas."
+                                },
+                                color = AddTracksMuted,
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                                textAlign = TextAlign.Center
                             )
                         }
+                    }
+                }
+            }
 
-                        Spacer(modifier = Modifier.height(18.dp))
-
-                        Text(
-                            text = if (query.isBlank()) {
-                                "Suas músicas aparecerão aqui"
+            if (selectedTracks.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(AddTracksBackground)
+                        .padding(horizontal = 18.dp, vertical = 6.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            if (!isSubmitting) submitTrigger++
+                        },
+                        enabled = !isSubmitting,
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.White,
+                            contentColor = Color(0xFF121212),
+                            disabledContainerColor = Color(0xFF3F3F46),
+                            disabledContentColor = AddTracksMuted
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                    ) {
+                        if (isSubmitting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = AddTracksText,
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Adicionando...", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        } else {
+                            val label = if (selectedTracks.size == 1) {
+                                "Adicionar 1 música"
                             } else {
-                                "Nenhum resultado encontrado"
-                            },
-                            color = AddTracksText,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center
-                        )
-
-                        Spacer(modifier = Modifier.height(7.dp))
-
-                        Text(
-                            text = if (query.isBlank()) {
-                                "Quando o catálogo estiver conectado, você poderá escolher músicas para adicionar a esta playlist."
-                            } else {
-                                "O catálogo de músicas ainda não está conectado."
-                            },
-                            color = AddTracksMuted,
-                            fontSize = 12.sp,
-                            lineHeight = 18.sp,
-                            textAlign = TextAlign.Center
-                        )
+                                "Adicionar ${selectedTracks.size} músicas"
+                            }
+                            Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -431,10 +595,7 @@ fun AddTracksScreen(
                     .fillMaxWidth()
                     .background(AddTracksBackground)
                     .padding(horizontal = 18.dp)
-                    .padding(
-                        top = 6.dp,
-                        bottom = 12.dp
-                    )
+                    .padding(top = 6.dp, bottom = 12.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -442,11 +603,7 @@ fun AddTracksScreen(
                         .height(50.dp)
                         .clip(RoundedCornerShape(25.dp))
                         .background(Color(0xFF1D1D1F))
-                        .border(
-                            width = 1.dp,
-                            color = AddTracksBorder,
-                            shape = RoundedCornerShape(25.dp)
-                        )
+                        .border(1.dp, AddTracksBorder, RoundedCornerShape(25.dp))
                         .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -478,7 +635,6 @@ fun AddTracksScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-
                                 innerTextField()
                             }
                         }
@@ -489,9 +645,7 @@ fun AddTracksScreen(
                             modifier = Modifier
                                 .size(28.dp)
                                 .clip(CircleShape)
-                                .clickable {
-                                    query = ""
-                                },
+                                .clickable { query = "" },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -508,6 +662,105 @@ fun AddTracksScreen(
 }
 
 @Composable
+private fun AddTrackResultRow(
+    track: YouTubeCatalogTrack,
+    alreadyInPlaylist: Boolean,
+    isSelected: Boolean,
+    enabled: Boolean,
+    onToggle: () -> Unit
+) {
+    val artworkUrl = track.artworkUrl.trim().takeIf { it.isNotEmpty() }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(enabled = enabled, onClick = onToggle)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(AddTracksSurfaceHigh),
+            contentAlignment = Alignment.Center
+        ) {
+            if (artworkUrl != null) {
+                SubcomposeAsyncImage(
+                    model = artworkUrl,
+                    contentDescription = "Capa de ${track.title}",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    loading = { AddTrackFallbackIcon() },
+                    error = { AddTrackFallbackIcon() }
+                )
+            } else {
+                AddTrackFallbackIcon()
+            }
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = track.title.ifBlank { "Música sem título" },
+                color = if (alreadyInPlaylist) AddTracksMuted else AddTracksText,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(modifier = Modifier.height(2.dp))
+
+            Text(
+                text = if (alreadyInPlaylist) {
+                    "${track.artist.ifBlank { "Artista desconhecido" }} • Já na playlist"
+                } else {
+                    track.artist.ifBlank { "Artista desconhecido" }
+                },
+                color = AddTracksMuted,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        Icon(
+            imageVector = if (isSelected || alreadyInPlaylist) {
+                Icons.Default.CheckCircle
+            } else {
+                Icons.Default.AddCircleOutline
+            },
+            contentDescription = when {
+                alreadyInPlaylist -> "Já na playlist"
+                isSelected -> "Selecionada"
+                else -> "Selecionar música"
+            },
+            tint = when {
+                alreadyInPlaylist -> AddTracksMuted.copy(alpha = 0.6f)
+                isSelected -> Color.White
+                else -> AddTracksMuted
+            },
+            modifier = Modifier.size(24.dp)
+        )
+    }
+}
+
+@Composable
+private fun AddTrackFallbackIcon() {
+    Icon(
+        imageVector = Icons.Default.MusicNote,
+        contentDescription = null,
+        tint = AddTracksMuted,
+        modifier = Modifier.size(22.dp)
+    )
+}
+
+@Composable
 private fun AddTracksSearchIcon(
     color: Color,
     modifier: Modifier = Modifier
@@ -518,23 +771,14 @@ private fun AddTracksSearchIcon(
         drawCircle(
             color = color,
             radius = size.width * 0.29f,
-            center = Offset(
-                size.width * 0.42f,
-                size.height * 0.42f
-            ),
+            center = Offset(size.width * 0.42f, size.height * 0.42f),
             style = Stroke(width = stroke)
         )
 
         drawLine(
             color = color,
-            start = Offset(
-                size.width * 0.63f,
-                size.height * 0.63f
-            ),
-            end = Offset(
-                size.width * 0.88f,
-                size.height * 0.88f
-            ),
+            start = Offset(size.width * 0.63f, size.height * 0.63f),
+            end = Offset(size.width * 0.88f, size.height * 0.88f),
             strokeWidth = stroke,
             cap = StrokeCap.Round
         )

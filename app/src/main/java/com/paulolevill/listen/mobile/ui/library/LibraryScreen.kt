@@ -79,6 +79,7 @@ fun LibraryScreen(
     playlistListState: PlaylistListUiState = PlaylistListUiState.Idle,
     onRetryPlaylists: () -> Unit = {},
     onPlaylistClick: (Playlist) -> Unit = {},
+    onPlaylistCoverClick: ((Playlist) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var selectedFilter by remember { mutableStateOf<String?>(null) }
@@ -313,7 +314,12 @@ fun LibraryScreen(
                                 ) { playlist ->
                                     PlaylistGridCard(
                                         playlist = playlist,
-                                        onClick = { onPlaylistClick(playlist) }
+                                        onClick = { onPlaylistClick(playlist) },
+                                        onCoverClick = if (playlist.isRemote && onPlaylistCoverClick != null) {
+                                            { onPlaylistCoverClick(playlist) }
+                                        } else {
+                                            null
+                                        }
                                     )
                                 }
                             }
@@ -331,7 +337,12 @@ fun LibraryScreen(
                                 ) { playlist ->
                                     PlaylistRow(
                                         playlist = playlist,
-                                        onClick = { onPlaylistClick(playlist) }
+                                        onClick = { onPlaylistClick(playlist) },
+                                        onCoverClick = if (playlist.isRemote && onPlaylistCoverClick != null) {
+                                            { onPlaylistCoverClick(playlist) }
+                                        } else {
+                                            null
+                                        }
                                     )
                                 }
                             }
@@ -348,7 +359,8 @@ fun LibraryScreen(
 @Composable
 private fun PlaylistRow(
     playlist: Playlist,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onCoverClick: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier
@@ -362,7 +374,13 @@ private fun PlaylistRow(
         PlaylistCoverBox(
             coverId = playlist.coverId,
             coverUrl = playlist.coverUrl,
-            modifier = Modifier.size(64.dp),
+            customCoverUrl = playlist.customCoverUrl,
+            modifier = Modifier
+                .size(64.dp)
+                .then(
+                    if (onCoverClick != null) Modifier.clickable(onClick = onCoverClick)
+                    else Modifier
+                ),
             iconSize = 26
         )
 
@@ -393,7 +411,8 @@ private fun PlaylistRow(
 @Composable
 private fun PlaylistGridCard(
     playlist: Playlist,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onCoverClick: (() -> Unit)? = null
 ) {
     Column(
         modifier = Modifier
@@ -404,9 +423,14 @@ private fun PlaylistGridCard(
         PlaylistCoverBox(
             coverId = playlist.coverId,
             coverUrl = playlist.coverUrl,
+            customCoverUrl = playlist.customCoverUrl,
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(1f),
+                .aspectRatio(1f)
+                .then(
+                    if (onCoverClick != null) Modifier.clickable(onClick = onCoverClick)
+                    else Modifier
+                ),
             iconSize = 42
         )
 
@@ -564,6 +588,7 @@ private fun ColumnScope.LibraryErrorState(
 private fun PlaylistCoverBox(
     coverId: String?,
     coverUrl: String? = null,
+    customCoverUrl: String? = null,
     modifier: Modifier = Modifier,
     iconSize: Int
 ) {
@@ -590,15 +615,21 @@ private fun PlaylistCoverBox(
         }
     }
 
+    val resolvedCoverUrl = com.paulolevill.listen.mobile.ui.playlist.resolvePlaylistCoverUrl(
+        coverId = coverId,
+        coverUrl = coverUrl,
+        customCoverUrl = customCoverUrl
+    )
+
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(4.dp))
             .background(brush),
         contentAlignment = Alignment.Center
     ) {
-        if (coverId == null && !coverUrl.isNullOrBlank()) {
+        if (resolvedCoverUrl != null) {
             SubcomposeAsyncImage(
-                model = coverUrl,
+                model = resolvedCoverUrl,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,

@@ -177,6 +177,17 @@ class AlbumLoaderTest {
                 throw CancellationException("cancelled tracklist")
             }
 
+            override suspend fun uploadPlaylistCover(
+                id: String,
+                file: okhttp3.MultipartBody.Part
+            ): com.paulolevill.listen.mobile.data.remote.dto.PlaylistCoverResponse {
+                throw CancellationException("cancelled tracklist")
+            }
+
+            override suspend fun deletePlaylistCover(id: String): com.paulolevill.listen.mobile.data.remote.dto.PlaylistCoverResponse {
+                throw CancellationException("cancelled tracklist")
+            }
+
             override suspend fun addPlaylistTrack(id: String, track: com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack): com.paulolevill.listen.mobile.data.remote.dto.PlaylistTrackAddResponse {
                 throw CancellationException("cancelled tracklist")
             }

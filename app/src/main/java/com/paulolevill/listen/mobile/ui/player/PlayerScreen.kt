@@ -2,10 +2,14 @@
 package com.paulolevill.listen.mobile.ui.player
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -77,7 +81,11 @@ import com.paulolevill.listen.mobile.data.playlist.PlaylistRepository
 import com.paulolevill.listen.mobile.data.playlist.PlaylistWriteResult
 import com.paulolevill.listen.mobile.data.playlist.RemotePlaylistRepository
 import com.paulolevill.listen.mobile.data.playlist.SharedPreferencesPlaylistCoverStore
+import com.paulolevill.listen.mobile.data.playlist.cropAndCompressCoverBitmap
+import com.paulolevill.listen.mobile.data.playlist.decodeCoverBitmapFromUri
+import com.paulolevill.listen.mobile.data.playlist.uploadPlaylistCoverBytes
 import com.paulolevill.listen.mobile.data.remote.ApiClient
+import com.paulolevill.listen.mobile.data.remote.ApiResult
 import com.paulolevill.listen.mobile.data.remote.HomeFeedRepository
 import com.paulolevill.listen.mobile.data.remote.PlaybackResolutionRepository
 import com.paulolevill.listen.mobile.data.remote.TrackLyricsRepository
@@ -101,6 +109,12 @@ import com.paulolevill.listen.mobile.ui.home.HomeScreen
 import com.paulolevill.listen.mobile.ui.home.components.BottomNavigationItemUi
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedAlbumUi
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedTrackUi
+import com.paulolevill.listen.mobile.ui.playlist.AddTracksSubmitResult
+import com.paulolevill.listen.mobile.ui.playlist.PlaylistCoverCropScreen
+import com.paulolevill.listen.mobile.ui.playlist.addTrackCandidateKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import com.paulolevill.listen.mobile.ui.theme.AlbumArtworkThemeController
 import com.paulolevill.listen.mobile.ui.theme.ListenSurfaceLow
 import kotlinx.coroutines.delay
@@ -214,6 +228,55 @@ fun PlayerScreen(
     // expirada: Toast, sem alterar o layout aprovado.
     fun showWriteError(message: String) {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
+
+    val pendingCoverPlaylist = remember { mutableStateOf<Playlist?>(null) }
+    val cropTargetPlaylist = remember { mutableStateOf<Playlist?>(null) }
+    val cropBitmap = remember { mutableStateOf<Bitmap?>(null) }
+    val isUploadingCover = remember { mutableStateOf(false) }
+    val coverUploadError = remember { mutableStateOf<String?>(null) }
+
+    fun closeCoverCropEditor() {
+        val oldBitmap = cropBitmap.value
+        cropBitmap.value = null
+        cropTargetPlaylist.value = null
+        coverUploadError.value = null
+        isUploadingCover.value = false
+        if (oldBitmap != null && !oldBitmap.isRecycled) {
+            oldBitmap.recycle()
+        }
+    }
+
+    val coverPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        val target = pendingCoverPlaylist.value
+        pendingCoverPlaylist.value = null
+        if (uri == null || target == null) return@rememberLauncherForActivityResult
+
+        playlistRetryScope.launch {
+            val decoded = withContext(Dispatchers.IO) {
+                decodeCoverBitmapFromUri(context, uri)
+            }
+            if (decoded == null) {
+                showWriteError("Não foi possível abrir a imagem selecionada.")
+            } else {
+                closeCoverCropEditor()
+                cropTargetPlaylist.value = target
+                cropBitmap.value = decoded
+            }
+        }
+    }
+
+    fun startPlaylistCoverPicker(playlist: Playlist) {
+        if (!playlist.isRemote) {
+            showWriteError("Entre na sua conta para definir uma capa personalizada.")
+            return
+        }
+        pendingCoverPlaylist.value = playlist
+        coverPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
     }
 
     val likedTracksController = remember(catalogPlaybackScope) {
@@ -705,6 +768,7 @@ fun PlayerScreen(
                 }
             }
         },
+        onPlaylistPickCover = { playlist -> startPlaylistCoverPicker(playlist) },
 
         onPlaylistVisibilityChange = { isPublic ->
             selectedPlaylist.value?.let { current ->
@@ -768,6 +832,78 @@ fun PlayerScreen(
 
         onAddTracksBack = {
             isAddingTracks.value = false
+        },
+
+        onConfirmAddTracks = { tracksToAdd ->
+            val target = selectedPlaylist.value
+            if (target == null || !target.isRemote) {
+                AddTracksSubmitResult(
+                    addedCount = 0,
+                    duplicateCount = 0,
+                    failedKeys = tracksToAdd.map { addTrackCandidateKey(it) }.toSet(),
+                    errorMessage = "Entre na sua conta para adicionar músicas a playlists remotas."
+                )
+            } else {
+                var addedCount = 0
+                var duplicateCount = 0
+                val failedKeys = mutableSetOf<String>()
+                var lastError: String? = null
+
+                try {
+                    for (track in tracksToAdd) {
+                        val key = addTrackCandidateKey(track)
+                        when (val result = ApiClient.safeApiCall { ApiClient.api.addPlaylistTrack(target.id, track) }) {
+                            is ApiResult.Success -> addedCount += 1
+                            is ApiResult.HttpError -> {
+                                if (result.code == 409) {
+                                    duplicateCount += 1
+                                } else {
+                                    failedKeys.add(key)
+                                    lastError = result.apiMessage ?: "Não foi possível adicionar uma ou mais músicas."
+                                }
+                            }
+                            is ApiResult.NetworkError -> {
+                                failedKeys.add(key)
+                                lastError = "Sem conexão com a internet."
+                            }
+                            is ApiResult.Timeout -> {
+                                failedKeys.add(key)
+                                lastError = "A requisição demorou demais."
+                            }
+                            is ApiResult.InvalidResponse -> {
+                                failedKeys.add(key)
+                                lastError = result.message
+                            }
+                        }
+                    }
+                } finally {
+                    // Garante atualização local mesmo se a coroutine for cancelada após
+                    // algumas faixas já terem sido gravadas, sem engolir CancellationException.
+                    if (addedCount > 0 || duplicateCount > 0) {
+                        withContext(NonCancellable) {
+                            playlistCoordinator.loadDetail(target.id)
+                            playlistCoordinator.retry()
+                        }
+                    }
+                }
+
+                if (failedKeys.isEmpty()) {
+                    val msg = when {
+                        addedCount == 1 -> "1 música adicionada à playlist."
+                        addedCount > 1 -> "$addedCount músicas adicionadas à playlist."
+                        duplicateCount > 0 -> "As músicas selecionadas já estavam na playlist."
+                        else -> "Nenhuma música adicionada."
+                    }
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                }
+
+                AddTracksSubmitResult(
+                    addedCount = addedCount,
+                    duplicateCount = duplicateCount,
+                    failedKeys = failedKeys,
+                    errorMessage = lastError
+                )
+            }
         },
 
         onProfileEditClick = {},
@@ -922,6 +1058,74 @@ fun PlayerScreen(
                 youTubeView = youTubeView,
                 clipBounds = visibleClipBounds,
                 modifier = Modifier.align(Alignment.TopStart)
+            )
+        }
+
+        val activeCropBitmap = cropBitmap.value
+        val activeCropPlaylist = cropTargetPlaylist.value
+        if (activeCropBitmap != null && activeCropPlaylist != null) {
+            PlaylistCoverCropScreen(
+                bitmap = activeCropBitmap,
+                playlistName = activeCropPlaylist.name,
+                isUploading = isUploadingCover.value,
+                errorMessage = coverUploadError.value,
+                onCancel = { closeCoverCropEditor() },
+                onConfirm = { cropRect ->
+                    if (isUploadingCover.value) return@PlaylistCoverCropScreen
+                    isUploadingCover.value = true
+                    coverUploadError.value = null
+                    playlistRetryScope.launch {
+                        val jpegBytes = withContext(Dispatchers.Default) {
+                            cropAndCompressCoverBitmap(activeCropBitmap, cropRect)
+                        }
+                        if (jpegBytes == null) {
+                            isUploadingCover.value = false
+                            coverUploadError.value = "Não foi possível preparar a imagem (limite de 5 MB)."
+                            return@launch
+                        }
+
+                        when (val result = uploadPlaylistCoverBytes(ApiClient.api, activeCropPlaylist.id, jpegBytes)) {
+                            is ApiResult.Success -> {
+                                val updated = playlistCoordinator.applyRemoteCoverUpdate(
+                                    playlistId = activeCropPlaylist.id,
+                                    customCoverUrl = result.data.customCoverUrl,
+                                    coverUrl = result.data.coverUrl,
+                                    updatedAtUtc = result.data.updatedAtUtc
+                                )
+                                if (updated != null && selectedPlaylist.value?.id == updated.id) {
+                                    selectedPlaylist.value = updated
+                                }
+                                closeCoverCropEditor()
+                                Toast.makeText(context, "Capa da playlist atualizada.", Toast.LENGTH_SHORT).show()
+                            }
+                            is ApiResult.HttpError -> {
+                                isUploadingCover.value = false
+                                if (result.code == 409) {
+                                    playlistCoordinator.retry()
+                                    if (selectedPlaylist.value?.id == activeCropPlaylist.id) {
+                                        playlistCoordinator.loadDetail(activeCropPlaylist.id)
+                                    }
+                                    coverUploadError.value = "A capa foi alterada em outro dispositivo. Atualizamos os dados; tente novamente."
+                                } else {
+                                    coverUploadError.value = result.apiMessage ?: "Não foi possível enviar a capa."
+                                }
+                            }
+                            is ApiResult.NetworkError -> {
+                                isUploadingCover.value = false
+                                coverUploadError.value = "Sem conexão com a internet. Tente novamente."
+                            }
+                            is ApiResult.Timeout -> {
+                                isUploadingCover.value = false
+                                coverUploadError.value = "O envio demorou demais. Tente novamente."
+                            }
+                            is ApiResult.InvalidResponse -> {
+                                isUploadingCover.value = false
+                                coverUploadError.value = result.message
+                            }
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
             )
         }
     }

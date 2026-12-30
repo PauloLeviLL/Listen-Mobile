@@ -218,6 +218,45 @@ class PlaylistCoordinator(
         return updated
     }
 
+    /**
+     * Atualiza uma playlist remota na lista após upload ou remoção bem-sucedida
+     * da capa personalizada na API (`PUT/DELETE /api/playlists/{id}/cover`).
+     */
+    fun applyRemoteCoverUpdate(
+        playlistId: String,
+        customCoverUrl: String?,
+        coverUrl: String?,
+        updatedAtUtc: String? = null
+    ): Playlist? {
+        val state = authState.value as? AuthUiState.LoggedIn ?: return null
+        if (!isCurrentAccount(state.user.id)) return null
+
+        val current = _listState.value as? PlaylistListUiState.Success ?: return null
+        val parsedUpdatedAt = updatedAtUtc
+            ?.takeIf { it.isNotBlank() }
+            ?.let { PlaylistMapper.parseTimestampToEpochMillis(it) }
+
+        val updated = current.playlists
+            .firstOrNull { it.id == playlistId }
+            ?.let { existing ->
+                val resolvedCustom = customCoverUrl?.trim()?.takeIf { it.isNotEmpty() }
+                val resolvedCover = resolvedCustom ?: coverUrl?.trim()?.takeIf { it.isNotEmpty() }
+                existing.copy(
+                    coverId = null,
+                    customCoverUrl = resolvedCustom,
+                    coverUrl = resolvedCover,
+                    updatedAtUtc = parsedUpdatedAt ?: existing.updatedAtUtc
+                )
+            } ?: return null
+
+        coverStore.setCoverId(state.user.id, playlistId, null)
+        _listState.value = PlaylistListUiState.Success(
+            current.playlists.map { if (it.id == playlistId) updated else it }
+        )
+
+        return updated
+    }
+
     fun updateVisibility(id: String, isPublic: Boolean): Playlist? =
         localSource.updateVisibility(id, isPublic)
 

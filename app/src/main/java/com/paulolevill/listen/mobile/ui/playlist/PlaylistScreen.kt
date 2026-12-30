@@ -115,18 +115,19 @@ fun PlaylistScreen(
     onBack: () -> Unit,
     onRename: (String) -> Unit,
     onCoverChange: (String?) -> Unit,
+    onPickCoverClick: (() -> Unit)? = null,
     onShare: () -> Unit,
     onAddTracks: () -> Unit,
     onDelete: () -> Unit = {},
     detailState: PlaylistDetailUiState = PlaylistDetailUiState.Idle,
     onDetailRetry: () -> Unit = {},
+    onTrackClick: (YouTubeCatalogTrack) -> Unit = {},
     likedTracksState: LikedTracksState = LikedTracksState(),
     onToggleLike: ((YouTubeCatalogTrack) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showMenu by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
-    var showCoverDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
 
     var editedName by remember(playlist.id, playlist.name) {
@@ -231,7 +232,7 @@ fun PlaylistScreen(
                             },
                             onClick = {
                                 showMenu = false
-                                showCoverDialog = true
+                                onPickCoverClick?.invoke()
                             }
                         )
 
@@ -309,29 +310,46 @@ fun PlaylistScreen(
                                     Brush.linearGradient(selectedCover.colors)
                                 )
                                 .clickable {
-                                    showCoverDialog = true
+                                    onPickCoverClick?.invoke()
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            if (playlist.coverId == null &&
-                                !playlist.coverUrl.isNullOrBlank()
-                            ) {
+                            val headerCoverUrl = resolvePlaylistCoverUrl(
+                                coverId = playlist.coverId,
+                                coverUrl = playlist.coverUrl,
+                                customCoverUrl = playlist.customCoverUrl
+                            )
+                            if (headerCoverUrl != null) {
                                 SubcomposeAsyncImage(
-                                    model = playlist.coverUrl,
-                                    contentDescription = null,
+                                    model = headerCoverUrl,
+                                    contentDescription = "Capa da playlist ${playlist.name}",
                                     modifier = Modifier.fillMaxSize(),
                                     contentScale = ContentScale.Crop,
-                                    loading = {},
-                                    error = {}
+                                    loading = {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Alterar capa",
+                                            tint = Color.White.copy(alpha = 0.88f),
+                                            modifier = Modifier.size(38.dp)
+                                        )
+                                    },
+                                    error = {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Alterar capa",
+                                            tint = Color.White.copy(alpha = 0.88f),
+                                            modifier = Modifier.size(38.dp)
+                                        )
+                                    }
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = "Alterar capa",
+                                    tint = Color.White.copy(alpha = 0.88f),
+                                    modifier = Modifier.size(38.dp)
                                 )
                             }
-
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = "Alterar capa",
-                                tint = Color.White.copy(alpha = 0.88f),
-                                modifier = Modifier.size(38.dp)
-                            )
                         }
 
                         Spacer(modifier = Modifier.width(16.dp))
@@ -495,6 +513,7 @@ fun PlaylistScreen(
                         detailState = detailState,
                         onAddTracks = onAddTracks,
                         onRetry = onDetailRetry,
+                        onTrackClick = onTrackClick,
                         likedTracksState = likedTracksState,
                         onToggleLike = onToggleLike
                     )
@@ -583,94 +602,6 @@ fun PlaylistScreen(
         )
     }
 
-    if (showCoverDialog) {
-        AlertDialog(
-            onDismissRequest = {
-                showCoverDialog = false
-            },
-            containerColor = PlaylistSurface,
-            title = {
-                Text(
-                    text = "Escolher capa",
-                    color = Color.White
-                )
-            },
-            text = {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    playlistCoverOptions.chunked(3).forEach { rowOptions ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            rowOptions.forEach { option ->
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clickable {
-                                            onCoverChange(
-                                                if (option.id == "default") {
-                                                    null
-                                                } else {
-                                                    option.id
-                                                }
-                                            )
-
-                                            showCoverDialog = false
-                                        },
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(76.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(
-                                                Brush.linearGradient(option.colors)
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.MusicNote,
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(25.dp)
-                                        )
-                                    }
-
-                                    Spacer(modifier = Modifier.height(5.dp))
-
-                                    Text(
-                                        text = option.name,
-                                        color = PlaylistSecondaryText,
-                                        fontSize = 10.sp
-                                    )
-                                }
-                            }
-
-                            repeat(3 - rowOptions.size) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showCoverDialog = false
-                    }
-                ) {
-                    Text(
-                        "Fechar",
-                        color = Color.White
-                    )
-                }
-            }
-        )
-    }
-
     // C3: confirmação obrigatória antes da exclusão remota.
     if (showDeleteDialog) {
         AlertDialog(
@@ -726,6 +657,7 @@ private fun RemotePlaylistTracksSection(
     detailState: PlaylistDetailUiState,
     onAddTracks: () -> Unit,
     onRetry: () -> Unit,
+    onTrackClick: (YouTubeCatalogTrack) -> Unit,
     likedTracksState: LikedTracksState,
     onToggleLike: ((YouTubeCatalogTrack) -> Unit)?
 ) {
@@ -811,6 +743,7 @@ private fun RemotePlaylistTracksSection(
                     detailState.tracks.forEach { track ->
                         PlaylistTrackRow(
                             track = track,
+                            onClick = { onTrackClick(track) },
                             isLiked = likedTracksState.isLiked(track),
                             onToggleLike = onToggleLike?.let { callback -> { callback(track) } }
                         )
@@ -882,37 +815,66 @@ private fun PlaylistTracksEmptyState(
     }
 }
 
+internal fun resolvePlaylistCoverUrl(
+    coverId: String?,
+    coverUrl: String?,
+    customCoverUrl: String? = null
+): String? {
+    val resolvedCustom = customCoverUrl?.trim()?.takeIf { it.isNotEmpty() }
+    if (resolvedCustom != null) return resolvedCustom
+
+    val resolvedAuto = coverUrl?.trim()?.takeIf { it.isNotEmpty() }
+    if (resolvedAuto != null) return resolvedAuto
+
+    // Sem URLs remotas: retorna null para que a UI use o preset local (coverId) ou placeholder.
+    return null
+}
+
+internal fun playlistTrackArtworkUrl(track: YouTubeCatalogTrack): String? =
+    track.artworkUrl.trim().takeIf { it.isNotEmpty() }
+
 @Composable
 private fun PlaylistTrackRow(
     track: YouTubeCatalogTrack,
+    onClick: () -> Unit,
     isLiked: Boolean,
     onToggleLike: (() -> Unit)?
 ) {
+    val artworkModel = playlistTrackArtworkUrl(track)
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(38.dp)
+                .size(40.dp)
                 .clip(RoundedCornerShape(4.dp))
                 .background(Color(0xFF2D2D30)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = Icons.Default.MusicNote,
-                contentDescription = null,
-                tint = PlaylistSecondaryText,
-                modifier = Modifier.size(18.dp)
-            )
+            if (artworkModel != null) {
+                SubcomposeAsyncImage(
+                    model = artworkModel,
+                    contentDescription = "Capa de ${track.title}",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    loading = { PlaylistTrackIcon() },
+                    error = { PlaylistTrackIcon() }
+                )
+            } else {
+                PlaylistTrackIcon()
+            }
         }
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = track.title,
+                text = track.title.ifBlank { "Música sem título" },
                 color = Color.White,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
@@ -923,7 +885,7 @@ private fun PlaylistTrackRow(
             Spacer(modifier = Modifier.height(2.dp))
 
             Text(
-                text = track.artist,
+                text = track.artist.ifBlank { "Artista desconhecido" },
                 color = PlaylistSecondaryText,
                 fontSize = 12.sp,
                 maxLines = 1,
@@ -939,4 +901,14 @@ private fun PlaylistTrackRow(
             )
         }
     }
+}
+
+@Composable
+private fun PlaylistTrackIcon() {
+    Icon(
+        imageVector = Icons.Default.MusicNote,
+        contentDescription = null,
+        tint = PlaylistSecondaryText,
+        modifier = Modifier.size(18.dp)
+    )
 }

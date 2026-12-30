@@ -17,6 +17,7 @@ data class Playlist(
     val description: String? = null,
     val trackCount: Int = 0,
     val coverUrl: String? = null,
+    val customCoverUrl: String? = null,
     val updatedAtUtc: Long? = null,
     val isRemote: Boolean = false
 )

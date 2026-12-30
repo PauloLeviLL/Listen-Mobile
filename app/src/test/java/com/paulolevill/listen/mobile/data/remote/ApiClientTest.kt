@@ -145,6 +145,13 @@ class ApiClientTest {
                 throw CancellationException("cancelled")
             }
 
+            override suspend fun resolveAlbumTracks(
+                artist: String,
+                album: String
+            ): com.paulolevill.listen.mobile.data.remote.dto.AlbumTracklistResponse {
+                throw CancellationException("cancelled")
+            }
+
             override suspend fun getTrending(): List<com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack> {
                 throw CancellationException("cancelled")
             }
@@ -172,6 +179,17 @@ class ApiClientTest {
             }
 
             override suspend fun deletePlaylist(id: String) {
+                throw CancellationException("cancelled")
+            }
+
+            override suspend fun uploadPlaylistCover(
+                id: String,
+                file: okhttp3.MultipartBody.Part
+            ): com.paulolevill.listen.mobile.data.remote.dto.PlaylistCoverResponse {
+                throw CancellationException("cancelled")
+            }
+
+            override suspend fun deletePlaylistCover(id: String): com.paulolevill.listen.mobile.data.remote.dto.PlaylistCoverResponse {
                 throw CancellationException("cancelled")
             }
 

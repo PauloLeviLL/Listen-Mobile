@@ -9,5 +9,6 @@ data class PlaylistSummaryResponse(
     val description: String? = null,
     val trackCount: Int = 0,
     val coverUrl: String? = null,
+    val customCoverUrl: String? = null,
     val updatedAtUtc: String = ""
 )
