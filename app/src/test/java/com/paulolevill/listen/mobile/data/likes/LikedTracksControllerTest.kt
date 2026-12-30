@@ -53,6 +53,11 @@ class LikedTracksControllerTest {
 
         override suspend fun recordListeningHistory(track: YouTubeCatalogTrack) = Unit
 
+        override suspend fun getPlayedPlaylists(): List<com.paulolevill.listen.mobile.data.remote.dto.PlayedPlaylistResponse> =
+            emptyList()
+
+        override suspend fun recordPlaylistPlay(playlistId: String) = Unit
+
         override suspend fun toggleLike(track: YouTubeCatalogTrack): LikeToggleResponse {
             toggleCalls += 1
             return toggleHandler(track)

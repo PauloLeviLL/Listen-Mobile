@@ -701,6 +701,9 @@ fun PlayerScreen(
 
         onTrackClick = { track -> selectCatalogTrack(track.toCatalogTrack()) },
         onCatalogTrackClick = { track -> selectCatalogTrack(track) },
+        onCatalogTrackClickFromPlaylist = { track, playlistId ->
+            playbackSessionCoordinator.selectCatalogTrack(track, sourcePlaylistId = playlistId)
+        },
         onRelatedArtistClick = { artist -> artistSelection.open(artist) },
         onAlbumClick = { album -> albumSelection.open(album.toRecommendedAlbumResponse()) },
 

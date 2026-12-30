@@ -20,6 +20,7 @@ sealed interface PlaybackQueueItem {
     val mediaId: String
     val modality: PlaybackModality
     val origin: PlaybackQueueOrigin
+    val sourcePlaylistId: String?
     val title: String?
     val artist: String?
     val album: String?
@@ -29,7 +30,8 @@ sealed interface PlaybackQueueItem {
     data class Media3(
         val media: PlaybackMediaItem,
         override val itemId: String = media.mediaId,
-        override val origin: PlaybackQueueOrigin = PlaybackQueueOrigin.MANUAL
+        override val origin: PlaybackQueueOrigin = PlaybackQueueOrigin.MANUAL,
+        override val sourcePlaylistId: String? = null
     ) : PlaybackQueueItem {
         init {
             require(itemId.isNotBlank()) { "A identidade da ocorrência na fila é obrigatória." }
@@ -52,7 +54,8 @@ sealed interface PlaybackQueueItem {
     data class YouTube(
         val track: YouTubeEmbedTrack,
         override val itemId: String = track.mediaId,
-        override val origin: PlaybackQueueOrigin = PlaybackQueueOrigin.MANUAL
+        override val origin: PlaybackQueueOrigin = PlaybackQueueOrigin.MANUAL,
+        override val sourcePlaylistId: String? = null
     ) : PlaybackQueueItem {
         init {
             require(itemId.isNotBlank()) { "A identidade da ocorrência na fila é obrigatória." }

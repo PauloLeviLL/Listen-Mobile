@@ -2,6 +2,7 @@ package com.paulolevill.listen.mobile.data.remote
 
 import com.paulolevill.listen.mobile.data.remote.dto.AlbumLikeToggleResponse
 import com.paulolevill.listen.mobile.data.remote.dto.LikeToggleResponse
+import com.paulolevill.listen.mobile.data.remote.dto.PlayedPlaylistResponse
 import com.paulolevill.listen.mobile.data.remote.dto.RecommendationsResponse
 import com.paulolevill.listen.mobile.data.remote.dto.RecommendedAlbumResponse
 import com.paulolevill.listen.mobile.data.remote.dto.RecordListeningEventRequest
@@ -10,6 +11,7 @@ import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
+import retrofit2.http.Path
 
 interface HomeApi {
     @GET("api/recommendations/")
@@ -29,6 +31,14 @@ interface HomeApi {
     @POST("api/library/history")
     suspend fun recordListeningHistory(
         @Body track: YouTubeCatalogTrack
+    )
+
+    @GET("api/library/history/playlists")
+    suspend fun getPlayedPlaylists(): List<PlayedPlaylistResponse>
+
+    @POST("api/library/history/playlists/{playlistId}")
+    suspend fun recordPlaylistPlay(
+        @Path("playlistId") playlistId: String
     )
 
     @POST("api/library/likes")

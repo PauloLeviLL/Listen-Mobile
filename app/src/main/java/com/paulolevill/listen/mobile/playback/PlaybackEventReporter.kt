@@ -67,6 +67,17 @@ class PlaybackEventReporter(
             } catch (_: Exception) {
                 // Reporting must never affect playback.
             }
+
+            val sourcePlaylistId = item.sourcePlaylistId?.trim()?.takeIf { it.isNotEmpty() }
+            if (sourcePlaylistId != null) {
+                try {
+                    api.recordPlaylistPlay(sourcePlaylistId)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Playlist play reporting must never affect playback.
+                }
+            }
         }
     }
 

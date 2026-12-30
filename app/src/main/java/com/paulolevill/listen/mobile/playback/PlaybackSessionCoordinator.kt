@@ -115,11 +115,16 @@ class PlaybackSessionCoordinator(
     private val recentDeliveredKeys = LinkedHashSet<String>()
     private val recentRejectedKeys = LinkedHashSet<String>()
 
-    fun selectCatalogAlbum(tracks: List<YouTubeCatalogTrack>, startIndex: Int = 0) {
+    fun selectCatalogAlbum(
+        tracks: List<YouTubeCatalogTrack>,
+        startIndex: Int = 0,
+        sourcePlaylistId: String? = null
+    ) {
         if (tracks.isEmpty()) {
             onUnavailable("Nenhuma faixa disponível neste álbum.")
             return
         }
+        val normalizedPlaylistId = sourcePlaylistId?.trim()?.takeIf { it.isNotEmpty() }
         val validStart = startIndex.coerceIn(0, tracks.size - 1)
 
         val previousItem = queue.currentItem
@@ -150,11 +155,21 @@ class PlaybackSessionCoordinator(
                 when (result) {
                     is CatalogPlaybackResult.Started -> {
                         capturedMediaItem?.let { mediaItem ->
-                            resolvedItems.add(i to PlaybackQueueItem.Media3(mediaItem))
+                            resolvedItems.add(
+                                i to PlaybackQueueItem.Media3(
+                                    media = mediaItem,
+                                    sourcePlaylistId = normalizedPlaylistId
+                                )
+                            )
                         }
                     }
                     is CatalogPlaybackResult.EmbedOnly -> {
-                        resolvedItems.add(i to PlaybackQueueItem.YouTube(result.track))
+                        resolvedItems.add(
+                            i to PlaybackQueueItem.YouTube(
+                                track = result.track,
+                                sourcePlaylistId = normalizedPlaylistId
+                            )
+                        )
                     }
                     is CatalogPlaybackResult.Unavailable,
                     is CatalogPlaybackResult.Failed -> {
@@ -187,7 +202,11 @@ class PlaybackSessionCoordinator(
         }
     }
 
-    fun selectCatalogTrack(track: YouTubeCatalogTrack) {
+    fun selectCatalogTrack(
+        track: YouTubeCatalogTrack,
+        sourcePlaylistId: String? = null
+    ) {
+        val normalizedPlaylistId = sourcePlaylistId?.trim()?.takeIf { it.isNotEmpty() }
         val previousItem = queue.currentItem
         val previousPosition = mutableUiState.value.positionMs ?: 0L
         previousItem?.let { playbackEventReporter?.reportEnded(it, previousPosition, false, mutableUiState.value.playbackSessionToken) }
@@ -213,7 +232,10 @@ class PlaybackSessionCoordinator(
                     val mediaItem = resolvedMedia3
                     val queueItem = mediaItem?.let {
                         try {
-                            PlaybackQueueItem.Media3(it)
+                            PlaybackQueueItem.Media3(
+                                media = it,
+                                sourcePlaylistId = normalizedPlaylistId
+                            )
                         } catch (_: IllegalArgumentException) {
                             null
                         }
@@ -233,7 +255,10 @@ class PlaybackSessionCoordinator(
 
                 is CatalogPlaybackResult.EmbedOnly -> {
                     val queueItem = try {
-                        PlaybackQueueItem.YouTube(result.track)
+                        PlaybackQueueItem.YouTube(
+                            track = result.track,
+                            sourcePlaylistId = normalizedPlaylistId
+                        )
                     } catch (_: IllegalArgumentException) {
                         null
                     }

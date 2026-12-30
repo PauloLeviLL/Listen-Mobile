@@ -60,6 +60,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -101,6 +102,7 @@ import com.paulolevill.listen.mobile.data.playlist.PlaylistDetailUiState
 import com.paulolevill.listen.mobile.data.playlist.PlaylistListUiState
 import com.paulolevill.listen.mobile.data.playlist.PlaylistMigrationController
 import com.paulolevill.listen.mobile.data.playlist.PlaylistMigrationUiState
+import com.paulolevill.listen.mobile.data.remote.ApiClient
 import com.paulolevill.listen.mobile.data.remote.ApiResult
 import com.paulolevill.listen.mobile.data.remote.CatalogSearchRepository
 import com.paulolevill.listen.mobile.data.remote.CatalogSearchStreamEvent
@@ -135,7 +137,10 @@ import com.paulolevill.listen.mobile.ui.home.components.MiniPlayer
 import com.paulolevill.listen.mobile.ui.home.components.ProfileDrawer
 import com.paulolevill.listen.mobile.ui.home.components.QueueMiniPlayer
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedAlbumUi
+import com.paulolevill.listen.mobile.ui.home.components.PublicPlaylistsSection
+import com.paulolevill.listen.mobile.ui.home.components.PublicPlaylistsUiState
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedAlbumsSection
+import com.paulolevill.listen.mobile.ui.home.components.loadPlayedCommunityPlaylists
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedArtistsSection
 import com.paulolevill.listen.mobile.ui.home.components.RecommendedTrackUi
 import com.paulolevill.listen.mobile.ui.home.components.YouTubeMiniPlayer
@@ -190,6 +195,9 @@ fun HomeScreen(
     onNavigationItemSelected: (String) -> Unit,
     onTrackClick: (RecommendedTrackUi) -> Unit,
     onCatalogTrackClick: (YouTubeCatalogTrack) -> Unit = {},
+    onCatalogTrackClickFromPlaylist: (YouTubeCatalogTrack, String) -> Unit = { track, _ ->
+        onCatalogTrackClick(track)
+    },
     onCatalogAlbumPlay: (List<YouTubeCatalogTrack>) -> Unit = {},
     onAlbumClick: (RecommendedAlbumUi) -> Unit,
     onRelatedArtistClick: (ArtistCardDto) -> Unit = {},
@@ -305,6 +313,31 @@ fun HomeScreen(
     }
     val recentSearchOwnerKey = recentSearchTracksStore.ownerKey(authUser?.id)
     val latestRecentSearchOwnerKey = rememberUpdatedState(recentSearchOwnerKey)
+    val authUserId = authUser?.id
+    val latestAuthUserId = rememberUpdatedState(authUserId)
+    var publicPlaylistsState by remember(authUserId) {
+        mutableStateOf<PublicPlaylistsUiState>(
+            if (authUserId.isNullOrBlank()) PublicPlaylistsUiState.Empty else PublicPlaylistsUiState.Loading
+        )
+    }
+    var publicPlaylistsRetryNonce by remember(authUserId) { mutableIntStateOf(0) }
+    LaunchedEffect(authUserId, publicPlaylistsRetryNonce) {
+        val ownerSnapshot = authUserId?.trim()?.takeIf { it.isNotEmpty() }
+        if (ownerSnapshot == null) {
+            publicPlaylistsState = PublicPlaylistsUiState.Empty
+            return@LaunchedEffect
+        }
+        publicPlaylistsState = PublicPlaylistsUiState.Loading
+        val loaded = loadPlayedCommunityPlaylists(
+            currentUserId = ownerSnapshot,
+            fetchPlayedPlaylists = {
+                ApiClient.safeApiCall { ApiClient.homeApi.getPlayedPlaylists() }
+            }
+        )
+        if (latestAuthUserId.value?.trim() == ownerSnapshot) {
+            publicPlaylistsState = loaded
+        }
+    }
     var recentSearchEntries by remember(recentSearchOwnerKey) {
         mutableStateOf<List<RecentSearchEntry>>(emptyList())
     }
@@ -442,7 +475,9 @@ fun HomeScreen(
                                 onDelete = onPlaylistDelete,
                                 detailState = playlistDetailState,
                                 onDetailRetry = onRetryPlaylistDetail,
-                                onTrackClick = onCatalogTrackClick,
+                                onTrackClick = { track ->
+                                    onCatalogTrackClickFromPlaylist(track, selectedPlaylist.id)
+                                },
                                 likedTracksState = likedTracksState,
                                 onToggleLike = onToggleLikeTrack,
                                 isReadOnly = !isOwnPlaylist,
@@ -670,6 +705,9 @@ fun HomeScreen(
                                         onQueueClick = onQueueClick,
                                         onAlbumClick = onAlbumClick,
                                         onArtistClick = onArtistClick,
+                                        publicPlaylistsState = publicPlaylistsState,
+                                        onPublicPlaylistClick = onPlaylistClick,
+                                        onRetryPublicPlaylists = { publicPlaylistsRetryNonce += 1 },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -980,6 +1018,9 @@ private fun HomeFeedContent(
     onQueueClick: () -> Unit,
     onAlbumClick: (RecommendedAlbumUi) -> Unit,
     onArtistClick: (ArtistCardDto) -> Unit,
+    publicPlaylistsState: PublicPlaylistsUiState = PublicPlaylistsUiState.Empty,
+    onPublicPlaylistClick: (Playlist) -> Unit = {},
+    onRetryPublicPlaylists: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var likedSearchQuery by remember { mutableStateOf("") }
@@ -1270,7 +1311,15 @@ private fun HomeFeedContent(
                                 onPlayAll = { onPlayTrackList(trendingTracks) },
                                 onQueueClick = onQueueClick
                             )
+                            Spacer(modifier = Modifier.height(24.dp))
                         }
+
+                        PublicPlaylistsSection(
+                            title = "Playlists da comunidade",
+                            state = publicPlaylistsState,
+                            onPlaylistClick = onPublicPlaylistClick,
+                            onRetry = onRetryPublicPlaylists
+                        )
                     }
                 }
             }

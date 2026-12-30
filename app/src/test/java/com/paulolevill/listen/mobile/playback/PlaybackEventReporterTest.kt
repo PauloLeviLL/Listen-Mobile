@@ -44,6 +44,11 @@ private open class FakeHomeApi : HomeApi {
         recordedHistory.add(track)
     }
 
+    override suspend fun getPlayedPlaylists(): List<com.paulolevill.listen.mobile.data.remote.dto.PlayedPlaylistResponse> =
+        emptyList()
+
+    override suspend fun recordPlaylistPlay(playlistId: String) = Unit
+
     override suspend fun toggleLike(track: YouTubeCatalogTrack): com.paulolevill.listen.mobile.data.remote.dto.LikeToggleResponse =
         com.paulolevill.listen.mobile.data.remote.dto.LikeToggleResponse(track.externalId, true)
 
