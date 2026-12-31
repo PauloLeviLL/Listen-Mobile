@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -74,7 +75,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
@@ -102,6 +106,8 @@ import com.paulolevill.listen.mobile.data.playlist.PlaylistDetailUiState
 import com.paulolevill.listen.mobile.data.playlist.PlaylistListUiState
 import com.paulolevill.listen.mobile.data.playlist.PlaylistMigrationController
 import com.paulolevill.listen.mobile.data.playlist.PlaylistMigrationUiState
+import com.paulolevill.listen.mobile.data.recommendations.RecommendationExposureTracker
+import com.paulolevill.listen.mobile.data.recommendations.hasMeaningfulViewportIntersection
 import com.paulolevill.listen.mobile.data.remote.ApiClient
 import com.paulolevill.listen.mobile.data.remote.ApiResult
 import com.paulolevill.listen.mobile.data.remote.CatalogSearchRepository
@@ -198,6 +204,7 @@ fun HomeScreen(
     onNavigationItemSelected: (String) -> Unit,
     onTrackClick: (RecommendedTrackUi) -> Unit,
     onCatalogTrackClick: (YouTubeCatalogTrack) -> Unit = {},
+    onSearchTrackClick: (YouTubeCatalogTrack) -> Unit = onCatalogTrackClick,
     onCatalogTrackClickFromPlaylist: (YouTubeCatalogTrack, String) -> Unit = { track, _ ->
         onCatalogTrackClick(track)
     },
@@ -279,7 +286,9 @@ fun HomeScreen(
     likedAlbumsState: LikedAlbumsState = LikedAlbumsState(),
     onToggleLikeAlbum: (RecommendedAlbumResponse) -> Unit = {},
     onRefreshLikes: () -> Unit = {},
-    artworkTheme: AlbumArtworkTheme = DEFAULT_ALBUM_ARTWORK_THEME
+    artworkTheme: AlbumArtworkTheme = DEFAULT_ALBUM_ARTWORK_THEME,
+    exposureTracker: RecommendationExposureTracker? = null,
+    exposureScope: kotlinx.coroutines.CoroutineScope? = null
 ) {
     var selectedCategory by remember { mutableStateOf("Tudo") }
     val catalogSearchRepository = remember { CatalogSearchRepository() }
@@ -327,6 +336,59 @@ fun HomeScreen(
     val latestRecentSearchOwnerKey = rememberUpdatedState(recentSearchOwnerKey)
     val authUserId = authUser?.id
     val latestAuthUserId = rememberUpdatedState(authUserId)
+
+    val effectiveExposureScope = exposureScope ?: homeCoroutineScope
+    val recommendationsPresentationId = if (
+        homeFeedState.recommendations != null && homeFeedState.recommendationsLoadId > 0L
+    ) {
+        "load:${homeFeedState.recommendationsLoadId}"
+    } else {
+        null
+    }
+
+    LaunchedEffect(recommendationsPresentationId, authUserId, exposureTracker) {
+        val tracker = exposureTracker ?: return@LaunchedEffect
+        val presentationId = recommendationsPresentationId ?: return@LaunchedEffect
+        if (!authUserId.isNullOrBlank()) {
+            tracker.ensureExposureSession(authUserId, presentationId)
+            effectiveExposureScope.launch { tracker.flushPending() }
+        }
+    }
+
+    LaunchedEffect(selectedNavigationItem, authUserId, exposureTracker) {
+        val tracker = exposureTracker ?: return@LaunchedEffect
+        if (selectedNavigationItem == "home" && !authUserId.isNullOrBlank()) {
+            effectiveExposureScope.launch { tracker.flushPending() }
+        }
+    }
+
+    val homeFeedContentOnShown: (String, RecommendedTrackUi) -> Unit = { shelfId, track ->
+        val provider = track.provider
+        val externalId = track.externalId
+        if (!provider.isNullOrBlank() && !externalId.isNullOrBlank()) {
+            exposureTracker?.let { tracker ->
+                if (tracker.recordShown(shelfId, provider, externalId)) {
+                    effectiveExposureScope.launch {
+                        tracker.persistBufferedEvents()
+                        tracker.flushPending()
+                    }
+                }
+            }
+        }
+    }
+    val homeFeedContentOnClicked: (String, RecommendedTrackUi) -> Unit = { shelfId, track ->
+        val provider = track.provider
+        val externalId = track.externalId
+        if (!provider.isNullOrBlank() && !externalId.isNullOrBlank()) {
+            exposureTracker?.let { tracker ->
+                tracker.recordClicked(shelfId, provider, externalId)
+                effectiveExposureScope.launch {
+                    tracker.persistBufferedEvents()
+                    tracker.flushPending()
+                }
+            }
+        }
+    }
     var publicPlaylistsState by remember(authUserId) {
         mutableStateOf<PublicPlaylistsUiState>(
             if (authUserId.isNullOrBlank()) PublicPlaylistsUiState.Empty else PublicPlaylistsUiState.Loading
@@ -708,7 +770,7 @@ fun HomeScreen(
                                                     recentSearchEntries = updated
                                                 }
                                             }
-                                            onCatalogTrackClick(track)
+                                            onSearchTrackClick(track)
                                         },
                                         query = searchQuery,
                                         onQueryChange = { searchQuery = it },
@@ -794,6 +856,8 @@ fun HomeScreen(
                                         publicPlaylistsState = publicPlaylistsState,
                                         onPublicPlaylistClick = onPlaylistClick,
                                         onRetryPublicPlaylists = { publicPlaylistsRetryNonce += 1 },
+                                        onRecommendationShown = homeFeedContentOnShown,
+                                        onRecommendationClicked = homeFeedContentOnClicked,
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -1109,10 +1173,13 @@ private fun HomeFeedContent(
     publicPlaylistsState: PublicPlaylistsUiState = PublicPlaylistsUiState.Empty,
     onPublicPlaylistClick: (Playlist) -> Unit = {},
     onRetryPublicPlaylists: () -> Unit = {},
+    onRecommendationShown: (String, RecommendedTrackUi) -> Unit = { _, _ -> },
+    onRecommendationClicked: (String, RecommendedTrackUi) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     var likedSearchQuery by remember { mutableStateOf("") }
     var historySearchQuery by remember { mutableStateOf("") }
+    var feedViewportBounds by remember { mutableStateOf<Rect?>(null) }
 
     val filteredLikedTracks by remember(likedTracks) {
         derivedStateOf { filterHomeTracks(likedTracks, likedSearchQuery) }
@@ -1158,6 +1225,9 @@ private fun HomeFeedContent(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .onGloballyPositioned { coords ->
+                    feedViewportBounds = coords.boundsInWindow()
+                }
         ) {
             Box(
                 modifier = Modifier
@@ -1191,14 +1261,44 @@ private fun HomeFeedContent(
                                     recommendations.shelves.forEachIndexed { index, shelf ->
                                         val shelfTracks = recommendationShelvesTracks.getOrNull(index).orEmpty()
                                         if (shelfTracks.isNotEmpty()) {
+                                            val shelfContext = buildShelfPlaybackContext(shelf.id)
+                                            val shelfCatalogTracks = shelfTracks.map { it.toCatalogTrack() }
                                             HomeTrackColumnsSection(
                                                 title = shelf.title,
                                                 tracks = shelfTracks,
                                                 likedIds = likedIds,
-                                                onTrackClick = onTrackClick,
+                                                onTrackClick = { clicked ->
+                                                    if (shelfContext != null) {
+                                                        shelfContext.id?.let { sid -> onRecommendationClicked(sid, clicked) }
+                                                        val startIdx = shelfTracks.indexOfFirst { it.id == clicked.id }.coerceAtLeast(0)
+                                                        onPlayContext(
+                                                            shelfCatalogTracks,
+                                                            startIdx,
+                                                            shelfContext,
+                                                            null
+                                                        )
+                                                    } else {
+                                                        onTrackClick(clicked)
+                                                    }
+                                                },
                                                 onToggleLike = onToggleLike,
-                                                onPlayAll = { onPlayTrackList(shelfTracks) },
-                                                onQueueClick = onQueueClick
+                                                onPlayAll = {
+                                                    if (shelfContext != null) {
+                                                        onPlayContext(
+                                                            shelfCatalogTracks,
+                                                            0,
+                                                            shelfContext,
+                                                            null
+                                                        )
+                                                    } else {
+                                                        onPlayTrackList(shelfTracks)
+                                                    }
+                                                },
+                                                onQueueClick = onQueueClick,
+                                                onAddToQueue = onAddToQueue,
+                                                exposureShelfId = shelfContext?.id,
+                                                viewportBounds = feedViewportBounds,
+                                                onTrackShown = onRecommendationShown
                                             )
                                             Spacer(modifier = Modifier.height(24.dp))
                                         }
@@ -1333,19 +1433,20 @@ private fun HomeFeedContent(
                                 val shelfTracks = recommendationShelvesTracks.getOrNull(index).orEmpty()
                                 if (shelfTracks.isNotEmpty()) {
                                     val shelfTitle = if (!renderedShelf) "Mixes de músicas" else shelf.title
-                                    val shelfContextType = resolveShelfContextType(shelf.id)
+                                    val shelfContext = buildShelfPlaybackContext(shelf.id)
                                     val shelfCatalogTracks = shelfTracks.map { it.toCatalogTrack() }
                                     HomeTrackColumnsSection(
                                         title = shelfTitle,
                                         tracks = shelfTracks,
                                         likedIds = likedIds,
                                         onTrackClick = { clicked ->
-                                            if (shelfContextType != null) {
+                                            if (shelfContext != null) {
+                                                shelfContext.id?.let { sid -> onRecommendationClicked(sid, clicked) }
                                                 val startIdx = shelfTracks.indexOfFirst { it.id == clicked.id }.coerceAtLeast(0)
                                                 onPlayContext(
                                                     shelfCatalogTracks,
                                                     startIdx,
-                                                    PlaybackQueueContext(type = shelfContextType, id = shelf.id),
+                                                    shelfContext,
                                                     null
                                                 )
                                             } else {
@@ -1354,11 +1455,11 @@ private fun HomeFeedContent(
                                         },
                                         onToggleLike = onToggleLike,
                                         onPlayAll = {
-                                            if (shelfContextType != null) {
+                                            if (shelfContext != null) {
                                                 onPlayContext(
                                                     shelfCatalogTracks,
                                                     0,
-                                                    PlaybackQueueContext(type = shelfContextType, id = shelf.id),
+                                                    shelfContext,
                                                     null
                                                 )
                                             } else {
@@ -1366,7 +1467,10 @@ private fun HomeFeedContent(
                                             }
                                         },
                                         onQueueClick = onQueueClick,
-                                        onAddToQueue = onAddToQueue
+                                        onAddToQueue = onAddToQueue,
+                                        exposureShelfId = shelfContext?.id,
+                                        viewportBounds = feedViewportBounds,
+                                        onTrackShown = onRecommendationShown
                                     )
                                     renderedShelf = true
                                     Spacer(modifier = Modifier.height(24.dp))
@@ -1449,9 +1553,13 @@ private fun HomeTrackColumnsSection(
     onPlayAll: () -> Unit,
     onQueueClick: () -> Unit,
     onAddToQueue: (YouTubeCatalogTrack) -> Unit = {},
+    exposureShelfId: String? = null,
+    viewportBounds: Rect? = null,
+    onTrackShown: (String, RecommendedTrackUi) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val columns = remember(tracks) { tracks.chunked(4) }
+    val rowListState = rememberLazyListState()
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -1493,6 +1601,7 @@ private fun HomeTrackColumnsSection(
             val columnWidth = (maxWidth - 44.dp).coerceAtLeast(260.dp)
 
             LazyRow(
+                state = rowListState,
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
@@ -1510,7 +1619,10 @@ private fun HomeTrackColumnsSection(
                                 isLiked = track.likeKey()?.let { it in likedIds } ?: false,
                                 onClick = { onTrackClick(track) },
                                 onToggleLike = { onToggleLike(track) },
-                                onQueueClick = { onAddToQueue(track.toCatalogTrack()) }
+                                onQueueClick = { onAddToQueue(track.toCatalogTrack()) },
+                                exposureShelfId = exposureShelfId,
+                                viewportBounds = viewportBounds,
+                                onTrackShown = onTrackShown
                             )
                         }
                     }
@@ -1526,7 +1638,10 @@ private fun HomeCompactTrackRow(
     isLiked: Boolean,
     onClick: () -> Unit,
     onToggleLike: () -> Unit,
-    onQueueClick: () -> Unit
+    onQueueClick: () -> Unit,
+    exposureShelfId: String? = null,
+    viewportBounds: Rect? = null,
+    onTrackShown: (String, RecommendedTrackUi) -> Unit = { _, _ -> }
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
@@ -1534,9 +1649,32 @@ private fun HomeCompactTrackRow(
         .trim()
         .takeIf { it.isNotEmpty() }
 
+    val visibilityModifier = if (exposureShelfId != null && viewportBounds != null) {
+        Modifier.onGloballyPositioned { coords ->
+            if (!coords.isAttached) return@onGloballyPositioned
+            val itemBounds = coords.boundsInWindow()
+            if (hasMeaningfulViewportIntersection(
+                    itemLeft = itemBounds.left,
+                    itemTop = itemBounds.top,
+                    itemRight = itemBounds.right,
+                    itemBottom = itemBounds.bottom,
+                    viewportLeft = viewportBounds.left,
+                    viewportTop = viewportBounds.top,
+                    viewportRight = viewportBounds.right,
+                    viewportBottom = viewportBounds.bottom
+                )
+            ) {
+                onTrackShown(exposureShelfId, track)
+            }
+        }
+    } else {
+        Modifier
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(visibilityModifier)
             .clip(RoundedCornerShape(6.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 2.dp),
@@ -1689,6 +1827,28 @@ private fun HomeTrendingEmpty() {
     ) {
         Text("Nenhuma tendência disponível no momento.", color = ListenOnSurfaceVariant, fontSize = 12.sp)
     }
+}
+
+internal fun buildRecommendationsPresentationId(
+    recommendations: com.paulolevill.listen.mobile.data.remote.dto.RecommendationsResponse
+): String {
+    val sb = StringBuilder()
+    for (shelf in recommendations.shelves) {
+        sb.append(shelf.id.trim().lowercase()).append(':')
+        for (track in shelf.tracks) {
+            sb.append(track.provider.trim().lowercase())
+                .append('/')
+                .append(track.externalId.trim())
+                .append(',')
+        }
+        sb.append(';')
+    }
+    return sb.toString()
+}
+
+internal fun buildShelfPlaybackContext(shelfId: String): PlaybackQueueContext? {
+    val contextType = resolveShelfContextType(shelfId) ?: return null
+    return PlaybackQueueContext(type = contextType, id = shelfId)
 }
 
 internal fun filterHomeTracks(

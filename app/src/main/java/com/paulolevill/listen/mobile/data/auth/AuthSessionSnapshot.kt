@@ -43,6 +43,8 @@ class AuthSessionSnapshot internal constructor(
 
     internal fun matchesToken(candidate: String): Boolean = token == candidate
 
+    internal fun bearerHeaderValue(): String = "$BEARER_PREFIX$token"
+
     internal fun applyAuthorization(request: Request): Request =
         request.newBuilder()
             .header(AUTHORIZATION_HEADER, "$BEARER_PREFIX$token")

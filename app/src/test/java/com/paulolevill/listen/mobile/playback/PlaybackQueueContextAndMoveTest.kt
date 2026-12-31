@@ -244,4 +244,22 @@ class PlaybackQueueContextAndMoveTest {
         assertEquals(listOf("A", "B", "C"), queue.items.map { it.title })
         assertTrue(queue.items.all { it.sourcePlaylistId == "pl-1" })
     }
+
+    @Test
+    fun trackRadioAllowsContinuationOnlyForTrackRadioAndManualAndDisablesShuffle() {
+        assertTrue(PlaybackQueueContextType.TRACK_RADIO.allowsRadioContinuation())
+        assertTrue(PlaybackQueueContextType.MANUAL.allowsRadioContinuation())
+        assertFalse(PlaybackQueueContextType.MIX.allowsRadioContinuation())
+        assertFalse(PlaybackQueueContextType.DISCOVERY_RADAR.allowsRadioContinuation())
+        assertFalse(PlaybackQueueContextType.ALBUM.allowsRadioContinuation())
+        assertFalse(PlaybackQueueContextType.PLAYLIST.allowsRadioContinuation())
+
+        val radioCtx = PlaybackQueueContext(
+            type = PlaybackQueueContextType.TRACK_RADIO,
+            id = "youtube:dQw4w9WgXcQ",
+            shuffleEnabled = true
+        ).normalized()
+        assertEquals(PlaybackQueueContextType.TRACK_RADIO, radioCtx.type)
+        assertFalse(radioCtx.effectiveShuffleEnabled)
+    }
 }

@@ -35,6 +35,10 @@ class PlaybackPlaylistOriginTest {
         override suspend fun recordListeningEvent(request: RecordListeningEventRequest) {
             recordedEvents.add(request)
         }
+        override suspend fun recordRecommendationExposures(
+            request: com.paulolevill.listen.mobile.data.remote.dto.RecordRecommendationExposuresRequest,
+            authorization: String?
+        ): retrofit2.Response<Unit> = retrofit2.Response.success(204, Unit)
         override suspend fun recordListeningHistory(track: YouTubeCatalogTrack) {
             recordedHistoryTracks.add(track)
         }

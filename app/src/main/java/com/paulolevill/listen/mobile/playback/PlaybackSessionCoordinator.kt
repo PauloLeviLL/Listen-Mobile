@@ -108,6 +108,7 @@ class PlaybackSessionCoordinator(
     private var youTubeLastDispatchedPlay: Boolean? = null
     private var youTubeLastCommandToken = -1L
     private var radioSessionId: String? = null
+    private var radioSeedReference: RecommendationReference? = null
     private var radioRequestJob: Job? = null
     private var radioRequestToken: Long = -1L
     private var radioRequestItemId: String? = null
@@ -155,6 +156,7 @@ class PlaybackSessionCoordinator(
         val normalizedContext = context.normalized()
         val normalizedPlaylistId = sourcePlaylistId?.trim()?.takeIf { it.isNotEmpty() }
             ?: if (normalizedContext.type == PlaybackQueueContextType.PLAYLIST) normalizedContext.id else null
+        val normalizedShelfId = resolveSourceShelfId(normalizedContext)
         val validStart = startIndex.coerceIn(0, tracks.size - 1)
         val orderedTracks = if (normalizedContext.effectiveShuffleEnabled && tracks.size > 1) {
             val selected = tracks[validStart]
@@ -196,7 +198,8 @@ class PlaybackSessionCoordinator(
                             resolvedItems.add(
                                 i to PlaybackQueueItem.Media3(
                                     media = mediaItem,
-                                    sourcePlaylistId = normalizedPlaylistId
+                                    sourcePlaylistId = normalizedPlaylistId,
+                                    sourceShelfId = normalizedShelfId
                                 )
                             )
                         }
@@ -205,7 +208,8 @@ class PlaybackSessionCoordinator(
                         resolvedItems.add(
                             i to PlaybackQueueItem.YouTube(
                                 track = result.track,
-                                sourcePlaylistId = normalizedPlaylistId
+                                sourcePlaylistId = normalizedPlaylistId,
+                                sourceShelfId = normalizedShelfId
                             )
                         )
                     }
@@ -262,12 +266,14 @@ class PlaybackSessionCoordinator(
                 is CatalogPlaybackResult.Started -> capturedMediaItem?.let {
                     PlaybackQueueItem.Media3(
                         media = it,
-                        sourcePlaylistId = normalizedPlaylistId
+                        sourcePlaylistId = normalizedPlaylistId,
+                        sourceShelfId = null
                     )
                 }
                 is CatalogPlaybackResult.EmbedOnly -> PlaybackQueueItem.YouTube(
                     track = result.track,
-                    sourcePlaylistId = normalizedPlaylistId
+                    sourcePlaylistId = normalizedPlaylistId,
+                    sourceShelfId = null
                 )
                 is CatalogPlaybackResult.Unavailable,
                 is CatalogPlaybackResult.Failed,
@@ -313,6 +319,187 @@ class PlaybackSessionCoordinator(
         )
     }
 
+    fun selectTrackWithRadio(track: YouTubeCatalogTrack) {
+        val previousItem = queue.currentItem
+        val previousPosition = mutableUiState.value.positionMs ?: 0L
+        previousItem?.let {
+            playbackEventReporter?.reportEnded(
+                it,
+                previousPosition,
+                false,
+                mutableUiState.value.playbackSessionToken
+            )
+        }
+        beginNewRadioSession()
+        val generation = ++selectionGeneration
+        activeSelectionJob?.cancel()
+        val radioContext = PlaybackQueueContext(
+            type = PlaybackQueueContextType.TRACK_RADIO,
+            id = "${track.provider.trim().lowercase()}:${track.externalId.trim()}",
+            shuffleEnabled = false
+        )
+        activeSelectionJob = scope.launch {
+            var resolvedMedia3: PlaybackMediaItem? = null
+            val result = try {
+                catalogCoordinator.select(track) { item ->
+                    if (generation != selectionGeneration) return@select false
+                    resolvedMedia3 = item
+                    true
+                }
+            } catch (e: CancellationException) {
+                throw e
+            }
+
+            if (generation != selectionGeneration) return@launch
+
+            val queueItem = when (result) {
+                is CatalogPlaybackResult.Started -> resolvedMedia3?.let {
+                    runCatching { PlaybackQueueItem.Media3(it, sourceShelfId = null) }.getOrNull()
+                }
+                is CatalogPlaybackResult.EmbedOnly -> runCatching {
+                    PlaybackQueueItem.YouTube(result.track, sourceShelfId = null)
+                }.getOrNull()
+                is CatalogPlaybackResult.Unavailable -> {
+                    onUnavailable("Esta faixa não está disponível para reprodução no momento.")
+                    return@launch
+                }
+                is CatalogPlaybackResult.Failed -> {
+                    onFailure(result.kind)
+                    return@launch
+                }
+                is CatalogPlaybackResult.Superseded -> return@launch
+            } ?: run {
+                onFailure(CatalogPlaybackResult.FailureKind.INVALID_RESPONSE)
+                return@launch
+            }
+
+            if (!queue.replace(listOf(queueItem), 0, radioContext)) {
+                onFailure(CatalogPlaybackResult.FailureKind.INVALID_RESPONSE)
+                return@launch
+            }
+            if (!startQueueItem(0)) {
+                onFailure(CatalogPlaybackResult.FailureKind.SESSION_UNAVAILABLE)
+                return@launch
+            }
+
+            // Mantém a faixa inicial escolhida como seed persistente de toda a sessão TRACK_RADIO.
+            radioSeedReference = queueItem.recommendationReference()
+
+            // Preenche recomendações em segundo plano sem bloquear o início da música.
+            prefillTrackRadio(seedItem = queueItem, expectedContext = radioContext)
+        }
+    }
+
+    private fun prefillTrackRadio(
+        seedItem: PlaybackQueueItem,
+        expectedContext: PlaybackQueueContext
+    ) {
+        val source = recommendationsSource ?: return
+        val seed = seedItem.recommendationReference() ?: return
+        val sessionId = radioSessionId ?: UUID.randomUUID().toString().also { radioSessionId = it }
+
+        cancelPendingRadio()
+        val requestGeneration = radioContinuationGeneration
+        val exclusions = buildRadioExclusions(seed)
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val result = source.getTrackRecommendations(
+                    provider = seed.provider,
+                    externalId = seed.externalId,
+                    limit = RADIO_RECOMMENDATION_LIMIT,
+                    exclude = exclusions,
+                    sessionId = sessionId
+                )
+                if (!isPrefillRadioCurrent(requestGeneration, expectedContext)) return@launch
+                val response = (result as? ApiResult.Success)?.data ?: return@launch
+                val existingQueueKeys = queue.items.mapNotNull { it.recommendationReference()?.key }.toSet()
+                val seen = HashSet<String>()
+                val toAppend = mutableListOf<PlaybackQueueItem>()
+
+                for (candidate in response.recommendations) {
+                    if (!isPrefillRadioCurrent(requestGeneration, expectedContext)) return@launch
+                    if (!candidate.isUsableRecommendation()) continue
+                    val key = candidate.recommendationReference()?.key ?: continue
+                    if (!seen.add(key)) continue
+                    if (key == seed.key || key in existingQueueKeys) continue
+
+                    var capturedMedia: PlaybackMediaItem? = null
+                    val resolution = try {
+                        catalogCoordinator.select(candidate) { media ->
+                            capturedMedia = media
+                            true
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        break
+                    }
+                    if (!isPrefillRadioCurrent(requestGeneration, expectedContext)) return@launch
+
+                    val resolved = when (resolution) {
+                        is CatalogPlaybackResult.Started -> capturedMedia?.let {
+                            runCatching {
+                                PlaybackQueueItem.Media3(
+                                    media = it,
+                                    origin = PlaybackQueueOrigin.RECOMMENDED,
+                                    sourceShelfId = null
+                                )
+                            }.getOrNull()
+                        }
+                        is CatalogPlaybackResult.EmbedOnly -> runCatching {
+                            PlaybackQueueItem.YouTube(
+                                track = resolution.track,
+                                origin = PlaybackQueueOrigin.RECOMMENDED,
+                                sourceShelfId = null
+                            )
+                        }.getOrNull()
+                        else -> null
+                    }
+                    if (resolved != null) {
+                        toAppend += resolved
+                    }
+                }
+
+                if (!isPrefillRadioCurrent(requestGeneration, expectedContext)) return@launch
+                if (toAppend.isNotEmpty()) {
+                    // Preserva músicas adicionadas manualmente durante a requisição.
+                    val latestKeys = queue.items.mapNotNull { it.recommendationReference()?.key }.toSet()
+                    if (response.sessionId.isNotBlank()) radioSessionId = response.sessionId
+                    var appendedAny = false
+                    for (item in toAppend) {
+                        val itemKey = item.recommendationReference()?.key
+                        if (itemKey != null && itemKey in latestKeys) continue
+                        if (queue.insert(queue.size, item)) {
+                            itemKey?.let { rememberRadioKey(recentDeliveredKeys, it) }
+                            appendedAny = true
+                        }
+                    }
+                    if (appendedAny) {
+                        publishQueueSnapshot()
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Falha no preenchimento em segundo plano nunca interrompe a reprodução atual.
+            } finally {
+                if (requestGeneration == radioContinuationGeneration) {
+                    radioRequestJob = null
+                }
+            }
+        }
+        radioRequestJob = job
+        job.start()
+    }
+
+    private fun isPrefillRadioCurrent(
+        generation: Long,
+        expectedContext: PlaybackQueueContext
+    ): Boolean {
+        if (generation != radioContinuationGeneration) return false
+        return queue.context == expectedContext
+    }
+
     fun selectCatalogTrack(
         track: YouTubeCatalogTrack,
         sourcePlaylistId: String? = null
@@ -345,7 +532,8 @@ class PlaybackSessionCoordinator(
                         try {
                             PlaybackQueueItem.Media3(
                                 media = it,
-                                sourcePlaylistId = normalizedPlaylistId
+                                sourcePlaylistId = normalizedPlaylistId,
+                                sourceShelfId = null
                             )
                         } catch (_: IllegalArgumentException) {
                             null
@@ -368,7 +556,8 @@ class PlaybackSessionCoordinator(
                     val queueItem = try {
                         PlaybackQueueItem.YouTube(
                             track = result.track,
-                            sourcePlaylistId = normalizedPlaylistId
+                            sourcePlaylistId = normalizedPlaylistId,
+                            sourceShelfId = null
                         )
                     } catch (_: IllegalArgumentException) {
                         null
@@ -408,7 +597,11 @@ class PlaybackSessionCoordinator(
     fun playAt(index: Int): Boolean {
         if (index !in queue.items.indices) return false
         cancelPendingCatalogSelection()
-        beginNewRadioSession()
+        if (queue.context.type == PlaybackQueueContextType.TRACK_RADIO) {
+            cancelPendingRadio()
+        } else {
+            beginNewRadioSession()
+        }
         return startQueueItem(index)
     }
 
@@ -736,6 +929,7 @@ class PlaybackSessionCoordinator(
                     activeYouTubeTrack = null,
                     fullPlayerVisible = previousState.fullPlayerVisible,
                     queue = queue.items,
+                    queueContext = queue.context,
                     currentIndex = queue.currentIndex,
                     currentItem = item,
                     playbackStatus = if (started) PlaybackStatus.LOADING else PlaybackStatus.ERROR,
@@ -768,6 +962,7 @@ class PlaybackSessionCoordinator(
                     activeYouTubeTrack = track,
                     fullPlayerVisible = true,
                     queue = queue.items,
+                    queueContext = queue.context,
                     currentIndex = queue.currentIndex,
                     currentItem = item,
                     playbackStatus = PlaybackStatus.LOADING,
@@ -1098,6 +1293,7 @@ class PlaybackSessionCoordinator(
 
     private fun beginNewRadioSession() {
         cancelPendingRadio()
+        radioSeedReference = null
         radioSessionId = UUID.randomUUID().toString()
     }
 
@@ -1130,10 +1326,14 @@ class PlaybackSessionCoordinator(
     }
 
     private fun requestRadioContinuation(endedItem: PlaybackQueueItem): Boolean {
-        // Filas contextuais (Mix, Radar, Álbum, Playlist) nunca são invadidas pelo rádio automático.
-        if (queue.context.type != PlaybackQueueContextType.MANUAL) return false
+        // Continuação automática permitida apenas em MANUAL e TRACK_RADIO.
+        if (!queue.context.type.allowsRadioContinuation()) return false
         val source = recommendationsSource ?: return false
-        val seed = endedItem.recommendationReference() ?: return false
+        val seed = if (queue.context.type == PlaybackQueueContextType.TRACK_RADIO) {
+            radioSeedReference ?: endedItem.recommendationReference()
+        } else {
+            endedItem.recommendationReference()
+        } ?: return false
         val state = mutableUiState.value
         val endedToken = state.playbackSessionToken
         val endedItemId = endedItem.itemId

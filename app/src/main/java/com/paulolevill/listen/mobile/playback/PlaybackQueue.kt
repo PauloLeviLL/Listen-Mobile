@@ -12,8 +12,12 @@ enum class PlaybackQueueContextType {
     DISCOVERY_RADAR,
     ALBUM,
     PLAYLIST,
+    TRACK_RADIO,
     MANUAL
 }
+
+fun PlaybackQueueContextType.allowsRadioContinuation(): Boolean =
+    this == PlaybackQueueContextType.MANUAL || this == PlaybackQueueContextType.TRACK_RADIO
 
 const val RECOMMENDATION_SHELF_ID_DAILY_MIX = "daily-mix"
 const val RECOMMENDATION_SHELF_ID_DISCOVERY_RADAR = "discovery-weekly"
@@ -24,6 +28,23 @@ fun resolveShelfContextType(shelfId: String): PlaybackQueueContextType? =
         RECOMMENDATION_SHELF_ID_DAILY_MIX -> PlaybackQueueContextType.MIX
         else -> null
     }
+
+/**
+ * Resolve o ID estável do shelf rastreável a partir do contexto da fila.
+ * Retorna somente `"daily-mix"` ou `"discovery-weekly"`, e `null` para
+ * qualquer outro contexto, ID desconhecido ou incompatibilidade entre tipo e ID.
+ */
+fun resolveSourceShelfId(context: PlaybackQueueContext): String? {
+    val type = context.type
+    if (type != PlaybackQueueContextType.MIX &&
+        type != PlaybackQueueContextType.DISCOVERY_RADAR
+    ) {
+        return null
+    }
+    val normalizedId = context.id?.trim()?.lowercase() ?: return null
+    val resolvedType = resolveShelfContextType(normalizedId) ?: return null
+    return if (resolvedType == type) normalizedId else null
+}
 
 data class PlaybackQueueContext(
     val type: PlaybackQueueContextType = PlaybackQueueContextType.MANUAL,
@@ -55,6 +76,7 @@ sealed interface PlaybackQueueItem {
     val modality: PlaybackModality
     val origin: PlaybackQueueOrigin
     val sourcePlaylistId: String?
+    val sourceShelfId: String?
     val title: String?
     val artist: String?
     val album: String?
@@ -65,7 +87,8 @@ sealed interface PlaybackQueueItem {
         val media: PlaybackMediaItem,
         override val itemId: String = media.mediaId,
         override val origin: PlaybackQueueOrigin = PlaybackQueueOrigin.MANUAL,
-        override val sourcePlaylistId: String? = null
+        override val sourcePlaylistId: String? = null,
+        override val sourceShelfId: String? = null
     ) : PlaybackQueueItem {
         init {
             require(itemId.isNotBlank()) { "A identidade da ocorrência na fila é obrigatória." }
@@ -89,7 +112,8 @@ sealed interface PlaybackQueueItem {
         val track: YouTubeEmbedTrack,
         override val itemId: String = track.mediaId,
         override val origin: PlaybackQueueOrigin = PlaybackQueueOrigin.MANUAL,
-        override val sourcePlaylistId: String? = null
+        override val sourcePlaylistId: String? = null,
+        override val sourceShelfId: String? = null
     ) : PlaybackQueueItem {
         init {
             require(itemId.isNotBlank()) { "A identidade da ocorrência na fila é obrigatória." }

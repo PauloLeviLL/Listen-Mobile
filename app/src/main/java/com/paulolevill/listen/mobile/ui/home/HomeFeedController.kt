@@ -34,6 +34,7 @@ data class HomeFeedState(
     val selectedFilter: HomeFeedFilter = HomeFeedFilter.ALL,
     val isAuthenticated: Boolean = false,
     val recommendations: RecommendationsResponse? = null,
+    val recommendationsLoadId: Long = 0L,
     val recommendationsState: HomeFeedLoadState = HomeFeedLoadState.Idle,
     val trending: List<RecommendedTrackUi> = emptyList(),
     val trendingState: HomeFeedLoadState = HomeFeedLoadState.Idle,
@@ -52,6 +53,7 @@ class HomeFeedController(
     val state: StateFlow<HomeFeedState> = _state.asStateFlow()
 
     private var requestGeneration = 0L
+    private var recommendationsLoadSequence = 0L
 
 private var currentUserId: String? = null
 
@@ -143,6 +145,7 @@ private var currentUserId: String? = null
                         data.artists.isEmpty()
                     _state.value = _state.value.copy(
                         recommendations = data,
+                        recommendationsLoadId = ++recommendationsLoadSequence,
                         recommendationsState = if (isEmpty) HomeFeedLoadState.Empty else HomeFeedLoadState.Success
                     )
                 }

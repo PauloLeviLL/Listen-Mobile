@@ -11,6 +11,9 @@ import okhttp3.Response
 class AuthInterceptor : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response {
+        if (chain.request().header("Authorization") != null) {
+            return chain.proceed(chain.request())
+        }
         val token = AuthSession.currentTokenOrNull()
             ?: return chain.proceed(chain.request())
 

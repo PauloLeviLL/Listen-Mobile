@@ -207,8 +207,29 @@ fun PlayerScreen(
     val trackRecommendationsRepository = remember {
         TrackRecommendationsRepository()
     }
-    val playbackEventReporter = remember {
-        PlaybackEventReporter(scope = catalogPlaybackScope)
+    val context = LocalContext.current
+    val exposureTracker = remember(context) {
+        com.paulolevill.listen.mobile.data.recommendations.RecommendationExposureTracker(
+            store = com.paulolevill.listen.mobile.data.recommendations.RecommendationExposureStore(
+                com.paulolevill.listen.mobile.data.recommendations.SharedPreferencesRecommendationExposureKeyValueStore(context)
+            )
+        )
+    }
+    val playbackEventReporter = remember(catalogPlaybackScope, exposureTracker) {
+        PlaybackEventReporter(
+            scope = catalogPlaybackScope,
+            exposureTracker = exposureTracker
+        )
+    }
+
+    DisposableEffect(lifecycleOwner, exposureTracker, catalogPlaybackScope) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                catalogPlaybackScope.launch { exposureTracker.flushPending() }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val lyricsScope = rememberCoroutineScope()
@@ -225,8 +246,6 @@ fun PlayerScreen(
             lyricsCoordinator.clear()
         }
     }
-
-    val context = LocalContext.current
 
     // Falhas de escrita (C3) usam o mesmo feedback do aviso de sessão
     // expirada: Toast, sem alterar o layout aprovado.
@@ -701,6 +720,7 @@ fun PlayerScreen(
 
         onTrackClick = { track -> selectCatalogTrack(track.toCatalogTrack()) },
         onCatalogTrackClick = { track -> selectCatalogTrack(track) },
+        onSearchTrackClick = { track -> playbackSessionCoordinator.selectTrackWithRadio(track) },
         onCatalogTrackClickFromPlaylist = { track, playlistId ->
             playbackSessionCoordinator.selectCatalogTrack(track, sourcePlaylistId = playlistId)
         },
@@ -1013,6 +1033,8 @@ fun PlayerScreen(
             likedAlbumsController.refresh()
         },
         artworkTheme = artworkTheme,
+        exposureTracker = exposureTracker,
+        exposureScope = catalogPlaybackScope,
 
         modifier = Modifier
             .fillMaxSize()

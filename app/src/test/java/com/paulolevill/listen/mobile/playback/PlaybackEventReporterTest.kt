@@ -39,6 +39,11 @@ private open class FakeHomeApi : HomeApi {
         recordedEvents.add(request)
     }
 
+    override suspend fun recordRecommendationExposures(
+        request: com.paulolevill.listen.mobile.data.remote.dto.RecordRecommendationExposuresRequest,
+        authorization: String?
+    ): retrofit2.Response<Unit> = retrofit2.Response.success(204, Unit)
+
     override suspend fun recordListeningHistory(track: YouTubeCatalogTrack) {
         if (throwOnHistory) throw RuntimeException("sem rede")
         recordedHistory.add(track)

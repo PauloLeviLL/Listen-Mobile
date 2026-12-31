@@ -1,7 +1,9 @@
 package com.paulolevill.listen.mobile.playback
 
+import com.paulolevill.listen.mobile.data.recommendations.RecommendationExposureTracker
 import com.paulolevill.listen.mobile.data.remote.HomeApi
 import com.paulolevill.listen.mobile.data.remote.ApiClient
+import com.paulolevill.listen.mobile.data.remote.dto.ALLOWED_RECOMMENDATION_EXPOSURE_SHELF_IDS
 import com.paulolevill.listen.mobile.data.remote.dto.YouTubeCatalogTrack
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -11,7 +13,8 @@ private const val MINIMUM_LISTEN_SECONDS = 30
 
 class PlaybackEventReporter(
     private val api: HomeApi = ApiClient.homeApi,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val exposureTracker: RecommendationExposureTracker? = null
 ) {
     /**
      * Chaves de reproduções já reportadas nesta sessão de tela, evitando duplicações
@@ -76,6 +79,25 @@ class PlaybackEventReporter(
                     throw e
                 } catch (_: Exception) {
                     // Playlist play reporting must never affect playback.
+                }
+            }
+
+            val sourceShelfId = item.sourceShelfId?.trim()?.lowercase()?.takeIf {
+                it in ALLOWED_RECOMMENDATION_EXPOSURE_SHELF_IDS
+            }
+            if (sourceShelfId != null && exposureTracker != null) {
+                try {
+                    exposureTracker.recordPlayed(
+                        shelfId = sourceShelfId,
+                        provider = track.provider,
+                        externalId = track.externalId
+                    )
+                    exposureTracker.persistBufferedEvents()
+                    exposureTracker.flushPending()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Exposure reporting must never affect playback or other reporters.
                 }
             }
         }
